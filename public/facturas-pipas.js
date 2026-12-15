@@ -451,7 +451,7 @@ function setView(v){view=v;selection.clear();$('pending').classList.toggle('acti
 async function load(){
  if(busy)return;busy=true;loaded=false;selection.clear();rows=[];render();msg('Consultando inventarios…')
  try{
-  const data=await api('/api/facturas-pipas');rows=data.rows;loaded=true
+  const data=await api('/api/facturas-pipas');rows=data.rows; if(data.fecha_inicio){document.getElementById('fechaInicioAviso').textContent='Control desde '+data.fecha_inicio.split('-').reverse().join('/')+' (fecha de emisión). Las facturas pendientes permanecen hasta que se paguen. Vencimiento: 15 días naturales.'};loaded=true
   const old=$('station').value,stations=new Map(rows.map(r=>[String(r.id_estacion),r.nombre_estacion]))
   $('station').replaceChildren(new Option('Todas las estaciones',''))
   for(const [id,name] of [...stations].sort((a,b)=>a[1].localeCompare(b[1])))$('station').add(new Option(name,id))

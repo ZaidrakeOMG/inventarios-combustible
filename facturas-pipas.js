@@ -11,6 +11,13 @@ const SOURCE = [
   "OUTER APPLY (SELECT MAX(x.litros) litros,COUNT(*) n FROM dbo.DetalleSubLitrosCompraInventario x WHERE x.id_inventario=d.id_inventario AND x.etiqueta=d.etiqueta) s",
   "WHERE d.importe>0"
 ].join(' ')
+// Fecha de arranque fija: las facturas pendientes no caducan al cambiar de día.
+function fechaInicio(value=process.env.FACTURAS_PIPAS_FECHA_INICIO || '2026-12-14'){
+  const fecha=String(value).trim()
+  const d=new Date(fecha+'T00:00:00Z')
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==fecha)throw new Error('FACTURAS_PIPAS_FECHA_INICIO debe ser una fecha válida AAAA-MM-DD')
+  return fecha
+}
 function fail(message,status=409){const e=new Error(message);e.status=status;return e}
 async function hasSchema(request){
   const r=await request.query("SELECT CASE WHEN OBJECT_ID(N'dbo.FacturasPipasPagadas',N'U') IS NULL THEN 0 ELSE 1 END disponible")
@@ -51,20 +58,22 @@ function register(app,sql,getPool){
     try{
       const pool=await getPool(req)
       if(!await hasSchema(pool.request()))throw fail('Instale la migración SQL de Facturas Pipas en esta base.',503)
-      const query='WITH movimientos AS ('+SOURCE+') '+
+      const inicio=fechaInicio()
+      const query='WITH movimientos AS ('+SOURCE+' AND i.fecha>=@inicio) '+
         "SELECT m.*,CAST(NULL AS varchar(19)) fecha_pago,'Pendiente' estado FROM movimientos m WHERE NOT EXISTS "+
         "(SELECT 1 FROM dbo.FacturasPipasPagadas f WHERE f.id_inventario=m.id_inventario AND f.etiqueta=m.etiqueta) UNION ALL "+
         "SELECT f.id_inventario,NULL,f.etiqueta,f.id_estacion,f.nombre_estacion,f.id_producto,f.nombre_producto,CONVERT(varchar(10),f.fecha_emision,23),"+
         "CONVERT(varchar(10),DATEADD(day,15,f.fecha_emision),23),f.importe,f.litros,CAST(f.importe/NULLIF(f.litros,0) AS decimal(18,8)),0,CONVERT(varchar(19),f.fecha_pago,120),'Pagada' "+
-        "FROM dbo.FacturasPipasPagadas f ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
-      const result=await pool.request().query(query)
-      res.set('Cache-Control','no-store').json({ok:true,rows:result.recordset})
+        "FROM dbo.FacturasPipasPagadas f WHERE f.fecha_emision>=@inicio ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
+      const result=await pool.request().input('inicio',sql.Date,inicio).query(query)
+      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rows:result.recordset})
     }catch(e){errorResponse(res,e)}
   })
   app.post('/api/facturas-pipas/pagadas',async(req,res)=>{
     let tx
     try{
-      const items=validateSelection(req.body?.movimientos),pool=await getPool(req)
+      const items=validateSelection(req.body?.movimientos),inicio=fechaInicio(),pool=await getPool(req)
+      if(items.some(x=>x.fecha_emision<inicio))throw fail('La factura es anterior al inicio del control de pagos.',400)
       if(!await hasSchema(pool.request()))throw fail('Instale la migración SQL en esta base.',503)
       tx=new sql.Transaction(pool);await tx.begin()
       for(const item of items){
@@ -76,7 +85,7 @@ function register(app,sql,getPool){
           if(!sameMovement(prior.recordset[0],item))throw fail('Factura pagada con otros datos. Consulte Bitácora.')
           continue
         }
-        const result=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query(SOURCE+' AND i.id_inventario=@id AND d.etiqueta=@et')
+        const result=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).input('inicio',sql.Date,inicio).query(SOURCE+' AND i.id_inventario=@id AND d.etiqueta=@et AND i.fecha>=@inicio')
         const row=result.recordset[0]
         if(result.recordset.length!==1||row.ambiguo||!sameMovement(row,item))throw fail('El movimiento cambió, tiene etiquetas repetidas o no tiene litros facturados identificados. Revise Inventarios antes de pagar.')
         await new sql.Request(tx).input('id',sql.Int,row.id_inventario).input('et',sql.NVarChar(20),row.etiqueta)
@@ -89,4 +98,4 @@ function register(app,sql,getPool){
     }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}
   })
 }
-module.exports={register,hasSchema,assertPaidUnchanged,sameMovement,validateSelection}
+module.exports={register,hasSchema,assertPaidUnchanged,sameMovement,validateSelection,fechaInicio}
