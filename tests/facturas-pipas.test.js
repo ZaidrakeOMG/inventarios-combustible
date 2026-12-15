@@ -9,3 +9,6 @@ test('detecta modificación de importe, litros o fecha',()=>{assert.equal(sameMo
 test('rechaza movimientos sin litros facturados identificados',()=>{assert.throws(()=>validateSelection([{...item,litros:0}]))})
 
 test('fecha de inicio fija y validación de configuración',()=>{const {fechaInicio}=require('../facturas-pipas');assert.equal(fechaInicio('2026-12-14'),'2026-12-14');assert.throws(()=>fechaInicio('2026-02-30'));assert.throws(()=>fechaInicio('ayer'))})
+
+test('consulta histórica de una fecha o rango anterior al inicio sin mover el corte',()=>{const {rangoConsulta}=require('../facturas-pipas');const inicio='2026-12-14';assert.deepEqual(rangoConsulta({},inicio),{desde:inicio,hasta:null});assert.deepEqual(rangoConsulta({vista:'historial',desde:'2026-11-01'},inicio),{desde:'2026-11-01',hasta:'2026-11-01'});assert.deepEqual(rangoConsulta({vista:'historial',desde:'2026-11-01',hasta:'2026-11-30'},inicio),{desde:'2026-11-01',hasta:'2026-11-30'});assert.throws(()=>rangoConsulta({vista:'historial',desde:'2026-11-30',hasta:'2026-11-01'},inicio))})
+test('limites de credito por estación',()=>{const {CREDITOS}=require('../facturas-pipas');assert.deepEqual(Object.values(CREDITOS),[3000000,3000000,2500000,3500000,3000000,6000000,8000000])})

@@ -401,32 +401,41 @@ async function api(path,options={}){
 }
 const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'})
 const qty=new Intl.NumberFormat('es-MX',{maximumFractionDigits:3})
-const unit=new Intl.NumberFormat('es-MX',{minimumFractionDigits:2,maximumFractionDigits:6})
+const unit=new Intl.NumberFormat('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})
 function today(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day}
 function dateLabel(s){return s?s.slice(0,10).split('-').reverse().join('/'):'—'}
-let rows=[],view='pending',selection=new Set(),busy=false,loaded=false
+let rows=[],historyRows=[],stations=[],view='pending',selection=new Set(),busy=false,loaded=false,historyLoaded=false,appliedDates={desde:'',hasta:''}
 const key=r=>r.id_inventario+':'+r.etiqueta+':'+r.id_detalle_precio
 const payable=r=>r.estado==='Pendiente'&&!r.ambiguo&&Number(r.litros)>0
+const totalOf=list=>list.reduce((a,r)=>a+Math.round(Number(r.importe)*10000),0)/10000
 function msg(text,error=false){$('message').textContent=text;$('message').className=error?'error':''}
-function visible(){return rows.filter(r=>(view==='history'||r.estado==='Pendiente')&&(!$('station').value||String(r.id_estacion)===$('station').value)&&(!$('from').value||r.fecha_emision>=$('from').value)&&(!$('to').value||r.fecha_emision<=$('to').value)&&(view!=='history'||!$('status').value||r.estado===$('status').value))}
+function visible(){return (view==='history'?historyRows:rows.filter(r=>r.estado==='Pendiente')).filter(r=>(!$('station').value||String(r.id_estacion)===$('station').value)&&(view!=='history'||!$('status').value||r.estado===$('status').value))}
 function el(tag,value,cls){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n}
 function days(s){return Math.round((Date.parse(s+'T00:00:00Z')-Date.parse(today()+'T00:00:00Z'))/86400000)}
 function sync(){
  const selectable=visible().filter(payable)
  $('pay').textContent='Pagada ('+selection.size+')';$('pay').disabled=busy||!selection.size
- $('all').disabled=busy||!selectable.length;$('all').checked=selectable.length>0&&selectable.every(r=>selection.has(key(r)));$('all').indeterminate=selection.size>0&&!$('all').checked;$('refresh').disabled=busy
+ $('all').disabled=busy||!selectable.length;$('all').checked=selectable.length>0&&selectable.every(r=>selection.has(key(r)));$('all').indeterminate=selection.size>0&&!$('all').checked
+ for(const id of ['refresh','pending','history','search','clearDates','from','to','station','status'])$(id).disabled=busy
 }
 function render(){
- const list=visible(),groups=new Map()
- $('count').textContent=loaded?list.length:'—';$('total').textContent=loaded?money.format(list.reduce((a,r)=>a+Number(r.importe),0)):'—'
- $('overdue').textContent=loaded?money.format(list.filter(r=>r.estado==='Pendiente'&&days(r.fecha_vencimiento)<0).reduce((a,r)=>a+Number(r.importe),0)):'—'
+ const list=visible(),groups=new Map(),ready=view==='history'?historyLoaded:loaded
+ const outstanding=rows.filter(r=>r.estado==='Pendiente')
+ $('count').textContent=ready?list.length:'—';$('total').textContent=ready?money.format(totalOf(list)):'—'
+ $('overdue').textContent=ready?money.format(totalOf(list.filter(r=>r.estado==='Pendiente'&&days(r.fecha_vencimiento)<0))):'—'
+ if(view==='pending'&&loaded)for(const station of stations){if(!$('station').value||String(station.id_estacion)===$('station').value)groups.set(station.id_estacion,[])}
  for(const r of list){if(!groups.has(r.id_estacion))groups.set(r.id_estacion,[]);groups.get(r.id_estacion).push(r)}
  $('tables').replaceChildren()
- for(const group of groups.values()){
-  const card=el('article',undefined,'station-card'),head=el('header',undefined,'station-head')
-  head.append(el('h2',group[0].nombre_estacion),el('strong',money.format(group.reduce((a,r)=>a+Number(r.importe),0))))
+ for(const [id,group] of [...groups].sort((a,b)=>a[0]-b[0])){
+  const station=stations.find(s=>s.id_estacion===id),credit=station?.credito
+  const card=el('article',undefined,'station-card'),head=el('header',undefined,'station-head'),identity=el('div',undefined,'station-identity')
+  identity.append(el('h2',station?.nombre_estacion||group[0]?.nombre_estacion||String(id)),el('span',credit==null?'Crédito sin configurar':'Monto de crédito: '+money.format(credit),'credit-limit'))
+  const available=credit==null||!loaded?null:credit-totalOf(outstanding.filter(r=>r.id_estacion===id))
+  const availableBox=el('div',undefined,'credit-available')
+  availableBox.append(el('small','Crédito disponible actual'),el('strong',available==null?'—':money.format(available),available!=null&&available<0?'negative':''))
+  head.append(identity,availableBox)
   const scroll=el('div',undefined,'scroll'),table=el('table'),thead=el('thead'),tr=el('tr')
-  const cols=[...(view==='pending'?['✓']:[]),'F. emisión','F. vencimiento','Producto','Movimiento','Litros','Precio / L','Importe','Estado',...(view==='history'?['F. pago']:[])]
+  const cols=[...(view==='pending'?['✓']:[]),'F. emisión','F. vencimiento','Producto','Litros','Precio / L','Importe','Estado',...(view==='history'?['F. pago']:[])]
   cols.forEach(c=>{const h=el('th',c);h.scope='col';tr.append(h)});thead.append(tr);table.append(thead)
   const body=el('tbody')
   for(const r of group){
@@ -435,44 +444,59 @@ function render(){
     const td=el('td'),check=el('input');check.type='checkbox';check.checked=selection.has(key(r));check.disabled=busy||!payable(r);check.setAttribute('aria-label','Seleccionar '+r.nombre_producto+' '+r.etiqueta)
     check.onchange=()=>{if(check.checked)selection.add(key(r));else selection.delete(key(r));sync()};td.append(check);line.append(td)
    }
-   line.append(el('td',dateLabel(r.fecha_emision)),el('td',dateLabel(r.fecha_vencimiento)),el('td',r.nombre_producto),el('td',r.etiqueta),el('td',Number(r.litros)>0?qty.format(r.litros):'Sin litros','num'),el('td',r.precio_por_litro==null?'—':'$'+unit.format(r.precio_por_litro),'num'),el('td',money.format(r.importe),'num'))
+   line.append(el('td',dateLabel(r.fecha_emision)),el('td',dateLabel(r.fecha_vencimiento)),el('td',r.nombre_producto),el('td',Number(r.litros)>0?qty.format(r.litros):'Sin litros','num'),el('td',r.precio_por_litro==null?'—':'$'+unit.format(r.precio_por_litro),'num'),el('td',money.format(r.importe),'num'))
    const state=el('td'),d=days(r.fecha_vencimiento)
-   const label=r.estado==='Pagada'?'Pagada':r.ambiguo?'Revisar datos':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
-   const style=r.estado==='Pagada'?'paid':r.ambiguo||d<0?'late':d<=3?'soon':''
+   const label=r.estado==='Pagada'?'Pagada':r.estado==='Sin seguimiento'?'Sin seguimiento':r.ambiguo?'Revisar datos':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
+   const style=r.estado==='Pagada'?'paid':r.estado==='Sin seguimiento'?'':r.ambiguo||d<0?'late':d<=3?'soon':''
    state.append(el('span',label,'pill '+style));line.append(state)
    if(view==='history')line.append(el('td',r.fecha_pago?dateLabel(r.fecha_pago)+' '+r.fecha_pago.slice(11,16):'—'))
    body.append(line)
   }
-  table.append(body);scroll.append(table);card.append(head,scroll);$('tables').append(card)
+  if(!group.length){const empty=el('tr'),td=el('td','Sin facturas pendientes','empty');td.colSpan=cols.length;empty.append(td);body.append(empty)}
+  table.append(body);scroll.append(table)
+  const footer=el('footer',undefined,'station-total');footer.append(el('span',view==='pending'?'Total facturas pendientes':'Total facturas consultadas'),el('strong',money.format(totalOf(group))))
+  card.append(head,scroll,footer);$('tables').append(card)
  }
- if(loaded&&!list.length)$('tables').append(el('p','No hay movimientos para los filtros seleccionados.'));sync()
+ if(ready&&!groups.size)$('tables').append(el('p','No hay facturas para los filtros seleccionados.'));sync()
 }
-function setView(v){view=v;selection.clear();$('pending').classList.toggle('active',v==='pending');$('history').classList.toggle('active',v==='history');$('pending').setAttribute('aria-pressed',v==='pending');$('history').setAttribute('aria-pressed',v==='history');$('statusWrap').hidden=v!=='history';$('paymentTools').hidden=v!=='pending';render()}
+function setView(v){
+ if(busy)return
+ view=v;selection.clear();$('pending').classList.toggle('active',v==='pending');$('history').classList.toggle('active',v==='history');$('pending').setAttribute('aria-pressed',v==='pending');$('history').setAttribute('aria-pressed',v==='history');$('statusWrap').hidden=v!=='history';$('paymentTools').hidden=v!=='pending';$('dateTools').hidden=v!=='history';render()
+ if(v==='history')load()
+}
 async function load(){
- if(busy)return;busy=true;loaded=false;selection.clear();rows=[];render();msg('Consultando inventarios…')
+ if(busy)return;busy=true;selection.clear();sync();msg('Consultando inventarios…')
  try{
-  const data=await api('/api/facturas-pipas');rows=data.rows; if(data.fecha_inicio){document.getElementById('fechaInicioAviso').textContent='Control desde '+data.fecha_inicio.split('-').reverse().join('/')+' (fecha de emisión). Las facturas pendientes permanecen hasta que se paguen. Vencimiento: 15 días naturales.'};loaded=true
-  const old=$('station').value,stations=new Map(rows.map(r=>[String(r.id_estacion),r.nombre_estacion]))
+  const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];loaded=true
+  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Control de pendientes desde '+dateLabel(data.fecha_inicio)+'. Las facturas pendientes permanecen hasta pagarse. Vencimiento: 15 días naturales. Las fechas anteriores pueden consultarse en Bitácora, sin afectar el crédito.'
+  const old=$('station').value
   $('station').replaceChildren(new Option('Todas las estaciones',''))
-  for(const [id,name] of [...stations].sort((a,b)=>a[1].localeCompare(b[1])))$('station').add(new Option(name,id))
-  if(stations.has(old))$('station').value=old;msg('')
- }catch(e){msg(e.message,true)}finally{busy=false;render()}
+  for(const s of stations)$('station').add(new Option(s.nombre_estacion,String(s.id_estacion)))
+  if(stations.some(s=>String(s.id_estacion)===old))$('station').value=old
+  if(view==='history'){
+   const params=new URLSearchParams({vista:'historial',...appliedDates})
+   const history=await api('/api/facturas-pipas?'+params.toString());historyRows=history.rows;historyLoaded=true
+  }
+  msg('')
+ }catch(e){if(view==='history'){historyRows=[];historyLoaded=false}else{rows=[];loaded=false}msg(e.message,true)}finally{busy=false;render()}
 }
 $('pending').onclick=()=>setView('pending');$('history').onclick=()=>setView('history')
-for(const id of ['station','from','to','status'])$(id).onchange=()=>{selection.clear();render()}
+for(const id of ['station','status'])$(id).onchange=()=>{selection.clear();render()}
+$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value;if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}appliedDates={desde,hasta};load()}
+$('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={desde:'',hasta:''};load()}
 $('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(payable).map(key):[]);render()}
 $('refresh').onclick=load
 $('pay').onclick=async()=>{
  if(busy||view!=='pending')return
  const selected=visible().filter(r=>payable(r)&&selection.has(key(r)))
  if(!selected.length)return
- if(selected.length>200){msg('Seleccione como máximo 200 movimientos.',true);return}
- const total=money.format(selected.reduce((a,r)=>a+Number(r.importe),0))
+ if(selected.length>200){msg('Seleccione como máximo 200 facturas.',true);return}
+ const total=money.format(totalOf(selected))
  if(!window.confirm('¿Confirmar '+selected.length+' factura(s) por '+total+' como pagadas? Esto no realiza una transferencia.'))return
  busy=true;render();msg('Registrando pagos…')
  try{
   await api('/api/facturas-pipas/pagadas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({movimientos:selected.map(r=>({id_inventario:r.id_inventario,etiqueta:r.etiqueta,importe:Number(r.importe),litros:Number(r.litros),fecha_emision:r.fecha_emision}))})})
-  busy=false;await load();if(loaded)msg('Pagos registrados. Consulte Bitácora.')
+  const paidKeys=new Set(selected.map(key));rows=rows.filter(r=>!paidKeys.has(key(r)));selection.clear();historyLoaded=false;busy=false;render();await load();if(loaded)msg('Pagos registrados. Consulte Bitácora.')
  }catch(e){busy=false;selection.clear();render();msg(e.message,true)}
 }
 load()

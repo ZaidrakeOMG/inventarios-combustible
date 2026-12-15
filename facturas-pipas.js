@@ -18,6 +18,14 @@ function fechaInicio(value=process.env.FACTURAS_PIPAS_FECHA_INICIO || '2026-12-1
   if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==fecha)throw new Error('FACTURAS_PIPAS_FECHA_INICIO debe ser una fecha válida AAAA-MM-DD')
   return fecha
 }
+const CREDITOS=Object.freeze({1:3000000,2:3000000,3:2500000,4:3500000,5:3000000,6:6000000,7:8000000})
+function rangoConsulta(query,inicio){
+  if(query.vista!=='historial')return {desde:inicio,hasta:null}
+  const parse=v=>{if(v===undefined||v==='')return null;if(typeof v!=='string')throw fail('Fecha inválida.',400);try{return fechaInicio(v)}catch(_){throw fail('Fecha inválida.',400)}}
+  const d=parse(query.desde),h=parse(query.hasta)
+  if(d&&h&&d>h)throw fail('La fecha inicial no puede ser posterior a la final.',400)
+  return {desde:d||h||inicio,hasta:h||d||null}
+}
 function fail(message,status=409){const e=new Error(message);e.status=status;return e}
 async function hasSchema(request){
   const r=await request.query("SELECT CASE WHEN OBJECT_ID(N'dbo.FacturasPipasPagadas',N'U') IS NULL THEN 0 ELSE 1 END disponible")
@@ -59,14 +67,17 @@ function register(app,sql,getPool){
       const pool=await getPool(req)
       if(!await hasSchema(pool.request()))throw fail('Instale la migración SQL de Facturas Pipas en esta base.',503)
       const inicio=fechaInicio()
-      const query='WITH movimientos AS ('+SOURCE+' AND i.fecha>=@inicio) '+
-        "SELECT m.*,CAST(NULL AS varchar(19)) fecha_pago,'Pendiente' estado FROM movimientos m WHERE NOT EXISTS "+
+      const rango=rangoConsulta(req.query||{},inicio)
+      const query='WITH movimientos AS ('+SOURCE+' AND i.fecha>=@desde AND (@hasta IS NULL OR i.fecha<=@hasta)) '+
+        "SELECT m.*,CAST(NULL AS varchar(19)) fecha_pago,CASE WHEN m.fecha_emision<CONVERT(varchar(10),@inicio,23) THEN 'Sin seguimiento' ELSE 'Pendiente' END estado FROM movimientos m WHERE NOT EXISTS "+
         "(SELECT 1 FROM dbo.FacturasPipasPagadas f WHERE f.id_inventario=m.id_inventario AND f.etiqueta=m.etiqueta) UNION ALL "+
         "SELECT f.id_inventario,NULL,f.etiqueta,f.id_estacion,f.nombre_estacion,f.id_producto,f.nombre_producto,CONVERT(varchar(10),f.fecha_emision,23),"+
         "CONVERT(varchar(10),DATEADD(day,15,f.fecha_emision),23),f.importe,f.litros,CAST(f.importe/NULLIF(f.litros,0) AS decimal(18,8)),0,CONVERT(varchar(19),f.fecha_pago,120),'Pagada' "+
-        "FROM dbo.FacturasPipasPagadas f WHERE f.fecha_emision>=@inicio ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
-      const result=await pool.request().input('inicio',sql.Date,inicio).query(query)
-      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rows:result.recordset})
+        "FROM dbo.FacturasPipasPagadas f WHERE f.fecha_emision>=@desde AND (@hasta IS NULL OR f.fecha_emision<=@hasta) ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
+      const result=await pool.request().input('inicio',sql.Date,inicio).input('desde',sql.Date,rango.desde).input('hasta',sql.Date,rango.hasta).query(query)
+      const catalogo=await pool.request().query('SELECT id_estacion,nombre_estacion FROM dbo.Estaciones ORDER BY id_estacion')
+      const estaciones=catalogo.recordset.map(e=>({...e,credito:CREDITOS[e.id_estacion]??null}))
+      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rows:result.recordset,estaciones})
     }catch(e){errorResponse(res,e)}
   })
   app.post('/api/facturas-pipas/pagadas',async(req,res)=>{
@@ -98,4 +109,4 @@ function register(app,sql,getPool){
     }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}
   })
 }
-module.exports={register,hasSchema,assertPaidUnchanged,sameMovement,validateSelection,fechaInicio}
+module.exports={register,hasSchema,assertPaidUnchanged,sameMovement,validateSelection,fechaInicio,rangoConsulta,CREDITOS}
