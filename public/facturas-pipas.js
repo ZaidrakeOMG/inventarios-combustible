@@ -436,6 +436,7 @@ function render(){
   head.append(identity,availableBox)
   const scroll=el('div',undefined,'scroll'),table=el('table'),thead=el('thead'),tr=el('tr')
   const cols=[...(view==='pending'?['✓']:[]),'F. emisión','F. vencimiento','Producto','Litros','Precio / L','Importe','Estado',...(view==='history'?['F. pago']:[])]
+  table.className='invoice-table '+(view==='history'?'history-table':'pending-table')
   cols.forEach(c=>{const h=el('th',c);h.scope='col';tr.append(h)});thead.append(tr);table.append(thead)
   const body=el('tbody')
   for(const r of group){
@@ -461,20 +462,20 @@ function render(){
 }
 function setView(v){
  if(busy)return
- view=v;selection.clear();$('pending').classList.toggle('active',v==='pending');$('history').classList.toggle('active',v==='history');$('pending').setAttribute('aria-pressed',v==='pending');$('history').setAttribute('aria-pressed',v==='history');$('statusWrap').hidden=v!=='history';$('paymentTools').hidden=v!=='pending';$('dateTools').hidden=v!=='history';render()
+ view=v;selection.clear();$('pending').classList.toggle('active',v==='pending');$('history').classList.toggle('active',v==='history');$('pending').setAttribute('aria-pressed',v==='pending');$('history').setAttribute('aria-pressed',v==='history');$('statusWrap').hidden=v!=='history';$('paymentTools').hidden=v!=='pending';$('dateTools').hidden=false;render()
  if(v==='history')load()
 }
 async function load(){
  if(busy)return;busy=true;selection.clear();sync();msg('Consultando inventarios…')
  try{
   const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];loaded=true
-  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Control de pendientes desde '+dateLabel(data.fecha_inicio)+'. Las facturas pendientes permanecen hasta pagarse. Vencimiento: 15 días naturales. Las fechas anteriores pueden consultarse en Bitácora, sin afectar el crédito.'
+  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Pendientes desde '+dateLabel(data.fecha_inicio)+'. Usa Buscar por fecha para consultar Bitácora desde cualquier pestaña. El crédito no cambia con las consultas históricas.'
   const old=$('station').value
   $('station').replaceChildren(new Option('Todas las estaciones',''))
   for(const s of stations)$('station').add(new Option(s.nombre_estacion,String(s.id_estacion)))
   if(stations.some(s=>String(s.id_estacion)===old))$('station').value=old
   if(view==='history'){
-   const params=new URLSearchParams({vista:'historial',...appliedDates})
+   const params='vista=historial&desde='+encodeURIComponent(appliedDates.desde)+'&hasta='+encodeURIComponent(appliedDates.hasta)
    const history=await api('/api/facturas-pipas?'+params.toString());historyRows=history.rows;historyLoaded=true
   }
   msg('')
@@ -482,8 +483,9 @@ async function load(){
 }
 $('pending').onclick=()=>setView('pending');$('history').onclick=()=>setView('history')
 for(const id of ['station','status'])$(id).onchange=()=>{selection.clear();render()}
-$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value;if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}appliedDates={desde,hasta};load()}
-$('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={desde:'',hasta:''};load()}
+$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value;if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}appliedDates={desde,hasta};$('status').value='';historyLoaded=false;historyRows=[];setView('history')}
+$('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={desde:'',hasta:''};if(view==='history'){historyLoaded=false;historyRows=[];load()}else{msg('');render()}}
+for(const id of ['from','to'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search').click()}})
 $('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(payable).map(key):[]);render()}
 $('refresh').onclick=load
 $('pay').onclick=async()=>{
