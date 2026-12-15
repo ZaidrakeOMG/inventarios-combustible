@@ -403,8 +403,9 @@ const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'})
 const qty=new Intl.NumberFormat('es-MX',{maximumFractionDigits:3})
 const unit=new Intl.NumberFormat('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})
 function today(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day}
+function plus15(s){const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+15);return d.toISOString().slice(0,10)}
 function dateLabel(s){return s?s.slice(0,10).split('-').reverse().join('/'):'—'}
-let rows=[],historyRows=[],stations=[],view='pending',selection=new Set(),busy=false,loaded=false,historyLoaded=false,appliedDates={desde:'',hasta:''}
+let rows=[],historyRows=[],stations=[],view='pending',selection=new Set(),busy=false,loaded=false,historyLoaded=false,historyRange=null,appliedDates={desde:'',hasta:''}
 const key=r=>r.id_inventario+':'+r.etiqueta+':'+r.id_detalle_precio
 const payable=r=>r.estado==='Pendiente'&&!r.ambiguo&&Number(r.litros)>0
 const totalOf=list=>list.reduce((a,r)=>a+Math.round(Number(r.importe)*10000),0)/10000
@@ -432,7 +433,7 @@ function render(){
   identity.append(el('h2',station?.nombre_estacion||group[0]?.nombre_estacion||String(id)),el('span',credit==null?'Crédito sin configurar':'Monto de crédito: '+money.format(credit),'credit-limit'))
   const available=credit==null||!loaded?null:credit-totalOf(outstanding.filter(r=>r.id_estacion===id))
   const availableBox=el('div',undefined,'credit-available')
-  availableBox.append(el('small','Crédito disponible actual'),el('strong',available==null?'—':money.format(available),available!=null&&available<0?'negative':''))
+  availableBox.append(el('small','Crédito disponible actual del control'),el('strong',available==null?'—':money.format(available),available!=null&&available<0?'negative':''))
   head.append(identity,availableBox)
   const scroll=el('div',undefined,'scroll'),table=el('table'),thead=el('thead'),tr=el('tr')
   const cols=[...(view==='pending'?['✓']:[]),'F. emisión','F. vencimiento','Producto','Litros','Precio / L','Importe','Estado',...(view==='history'?['F. pago']:[])]
@@ -456,7 +457,17 @@ function render(){
   if(!group.length){const empty=el('tr'),td=el('td','Sin facturas pendientes','empty');td.colSpan=cols.length;empty.append(td);body.append(empty)}
   table.append(body);scroll.append(table)
   const footer=el('footer',undefined,'station-total');footer.append(el('span',view==='pending'?'Total facturas pendientes':'Total facturas consultadas'),el('strong',money.format(totalOf(group))))
-  card.append(head,scroll,footer);$('tables').append(card)
+  card.append(head,scroll,footer)
+  if(view==='history'&&historyLoaded&&historyRange?.hasta&&credit!=null){
+   const period=historyRows.filter(r=>r.id_estacion===id)
+   const unpaid=period.filter(r=>r.estado==='Pendiente'||r.estado==='Sin seguimiento')
+   const unknown=unpaid.some(r=>r.estado==='Sin seguimiento')
+   const box=el('div',undefined,'period-credit')
+   box.append(el('span','Importe del periodo sin pago registrado: '+money.format(totalOf(unpaid))),el('strong',(unknown?'Crédito estimado del periodo: ':'Crédito considerando solo este periodo: ')+money.format(credit-totalOf(unpaid))))
+   if(unknown)box.append(el('small','Incluye facturas anteriores al inicio del control: su estado de pago no está confirmado. No representa el crédito real.'))
+   card.append(box)
+  }
+  $('tables').append(card)
  }
  if(ready&&!groups.size)$('tables').append(el('p','No hay facturas para los filtros seleccionados.'));sync()
 }
@@ -469,21 +480,21 @@ async function load(){
  if(busy)return;busy=true;selection.clear();sync();msg('Consultando inventarios…')
  try{
   const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];loaded=true
-  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Pendientes desde '+dateLabel(data.fecha_inicio)+'. Usa Buscar por fecha para consultar Bitácora desde cualquier pestaña. El crédito no cambia con las consultas históricas.'
+  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Pendientes desde '+dateLabel(data.fecha_inicio)+'. Usa Buscar por fecha para consultar Bitácora desde cualquier pestaña. Una fecha inicial sin fecha final consulta hasta 15 días después. El crédito actual del control no cambia con las consultas históricas.'
   const old=$('station').value
   $('station').replaceChildren(new Option('Todas las estaciones',''))
   for(const s of stations)$('station').add(new Option(s.nombre_estacion,String(s.id_estacion)))
   if(stations.some(s=>String(s.id_estacion)===old))$('station').value=old
   if(view==='history'){
    const params='vista=historial&desde='+encodeURIComponent(appliedDates.desde)+'&hasta='+encodeURIComponent(appliedDates.hasta)
-   const history=await api('/api/facturas-pipas?'+params.toString());historyRows=history.rows;historyLoaded=true
+   const history=await api('/api/facturas-pipas?'+params.toString());historyRows=history.rows;historyRange=history.rango;historyLoaded=true
   }
   msg('')
  }catch(e){if(view==='history'){historyRows=[];historyLoaded=false}else{rows=[];loaded=false}msg(e.message,true)}finally{busy=false;render()}
 }
 $('pending').onclick=()=>setView('pending');$('history').onclick=()=>setView('history')
 for(const id of ['station','status'])$(id).onchange=()=>{selection.clear();render()}
-$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value;if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}appliedDates={desde,hasta};$('status').value='';historyLoaded=false;historyRows=[];setView('history')}
+$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value||(desde?plus15(desde):'');if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}if(desde&&!$('to').value)$('to').value=hasta;appliedDates={desde,hasta};$('status').value='';historyLoaded=false;historyRows=[];setView('history')}
 $('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={desde:'',hasta:''};if(view==='history'){historyLoaded=false;historyRows=[];load()}else{msg('');render()}}
 for(const id of ['from','to'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search').click()}})
 $('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(payable).map(key):[]);render()}

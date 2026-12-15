@@ -24,7 +24,8 @@ function rangoConsulta(query,inicio){
   const parse=v=>{if(v===undefined||v==='')return null;if(typeof v!=='string')throw fail('Fecha inválida.',400);try{return fechaInicio(v)}catch(_){throw fail('Fecha inválida.',400)}}
   const d=parse(query.desde),h=parse(query.hasta)
   if(d&&h&&d>h)throw fail('La fecha inicial no puede ser posterior a la final.',400)
-  return {desde:d||h||inicio,hasta:h||d||null}
+  if(d&&!h){const fin=new Date(d+'T00:00:00Z');fin.setUTCDate(fin.getUTCDate()+15);const hasta=fin.toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(hasta))throw fail('Fecha fuera de rango.',400);return {desde:d,hasta}}
+  return {desde:d||h||inicio,hasta:h||null}
 }
 function fail(message,status=409){const e=new Error(message);e.status=status;return e}
 async function hasSchema(request){
@@ -77,7 +78,7 @@ function register(app,sql,getPool){
       const result=await pool.request().input('inicio',sql.Date,inicio).input('desde',sql.Date,rango.desde).input('hasta',sql.Date,rango.hasta).query(query)
       const catalogo=await pool.request().query('SELECT id_estacion,nombre_estacion FROM dbo.Estaciones ORDER BY id_estacion')
       const estaciones=catalogo.recordset.map(e=>({...e,credito:CREDITOS[e.id_estacion]??null}))
-      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rows:result.recordset,estaciones})
+      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rango,rows:result.recordset,estaciones})
     }catch(e){errorResponse(res,e)}
   })
   app.post('/api/facturas-pipas/pagadas',async(req,res)=>{
