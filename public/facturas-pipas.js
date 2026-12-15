@@ -403,7 +403,7 @@ const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'})
 const qty=new Intl.NumberFormat('es-MX',{maximumFractionDigits:3})
 const unit=new Intl.NumberFormat('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})
 function today(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day}
-function plus15(s){const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+15);return d.toISOString().slice(0,10)}
+function finPeriodo(s){const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+14);return d.toISOString().slice(0,10)}
 function dateLabel(s){return s?s.slice(0,10).split('-').reverse().join('/'):'—'}
 let rows=[],historyRows=[],stations=[],view='pending',selection=new Set(),busy=false,loaded=false,historyLoaded=false,historyRange=null,appliedDates={desde:'',hasta:''}
 const key=r=>r.id_inventario+':'+r.etiqueta+':'+r.id_detalle_precio
@@ -480,7 +480,7 @@ async function load(){
  if(busy)return;busy=true;selection.clear();sync();msg('Consultando inventarios…')
  try{
   const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];loaded=true
-  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Pendientes desde '+dateLabel(data.fecha_inicio)+'. Usa Buscar por fecha para consultar Bitácora desde cualquier pestaña. Una fecha inicial sin fecha final consulta hasta 15 días después. El crédito actual del control no cambia con las consultas históricas.'
+  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Pendientes desde '+dateLabel(data.fecha_inicio)+'. Usa Buscar por fecha para consultar Bitácora desde cualquier pestaña. Una fecha inicial sin fecha final consulta 15 días incluyendo la fecha inicial. El crédito actual del control no cambia con las consultas históricas.'
   const old=$('station').value
   $('station').replaceChildren(new Option('Todas las estaciones',''))
   for(const s of stations)$('station').add(new Option(s.nombre_estacion,String(s.id_estacion)))
@@ -494,7 +494,7 @@ async function load(){
 }
 $('pending').onclick=()=>setView('pending');$('history').onclick=()=>setView('history')
 for(const id of ['station','status'])$(id).onchange=()=>{selection.clear();render()}
-$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value||(desde?plus15(desde):'');if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}if(desde&&!$('to').value)$('to').value=hasta;appliedDates={desde,hasta};$('status').value='';historyLoaded=false;historyRows=[];setView('history')}
+$('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value||(desde?finPeriodo(desde):'');if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}appliedDates={desde,hasta};$('status').value='';historyLoaded=false;historyRows=[];setView('history')}
 $('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={desde:'',hasta:''};if(view==='history'){historyLoaded=false;historyRows=[];load()}else{msg('');render()}}
 for(const id of ['from','to'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search').click()}})
 $('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(payable).map(key):[]);render()}

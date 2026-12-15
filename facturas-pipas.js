@@ -24,7 +24,7 @@ function rangoConsulta(query,inicio){
   const parse=v=>{if(v===undefined||v==='')return null;if(typeof v!=='string')throw fail('Fecha inválida.',400);try{return fechaInicio(v)}catch(_){throw fail('Fecha inválida.',400)}}
   const d=parse(query.desde),h=parse(query.hasta)
   if(d&&h&&d>h)throw fail('La fecha inicial no puede ser posterior a la final.',400)
-  if(d&&!h){const fin=new Date(d+'T00:00:00Z');fin.setUTCDate(fin.getUTCDate()+15);const hasta=fin.toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(hasta))throw fail('Fecha fuera de rango.',400);return {desde:d,hasta}}
+  if(d&&!h){const fin=new Date(d+'T00:00:00Z');fin.setUTCDate(fin.getUTCDate()+14);const hasta=fin.toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(hasta))throw fail('Fecha fuera de rango.',400);return {desde:d,hasta}}
   return {desde:d||h||inicio,hasta:h||null}
 }
 function fail(message,status=409){const e=new Error(message);e.status=status;return e}
