@@ -406,7 +406,7 @@ function today(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/
 function dateLabel(s){return s?s.slice(0,10).split('-').reverse().join('/'):'—'}
 let rows=[],view='pending',selection=new Set(),busy=false,loaded=false
 const key=r=>r.id_inventario+':'+r.etiqueta+':'+r.id_detalle_precio
-const payable=r=>r.estado==='Pendiente'&&!r.ambiguo&&Number(r.litros)>=0
+const payable=r=>r.estado==='Pendiente'&&!r.ambiguo&&Number(r.litros)>0
 function msg(text,error=false){$('message').textContent=text;$('message').className=error?'error':''}
 function visible(){return rows.filter(r=>(view==='history'||r.estado==='Pendiente')&&(!$('station').value||String(r.id_estacion)===$('station').value)&&(!$('from').value||r.fecha_emision>=$('from').value)&&(!$('to').value||r.fecha_emision<=$('to').value)&&(view!=='history'||!$('status').value||r.estado===$('status').value))}
 function el(tag,value,cls){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n}
@@ -437,7 +437,7 @@ function render(){
    }
    line.append(el('td',dateLabel(r.fecha_emision)),el('td',dateLabel(r.fecha_vencimiento)),el('td',r.nombre_producto),el('td',r.etiqueta),el('td',Number(r.litros)>0?qty.format(r.litros):'Sin litros','num'),el('td',r.precio_por_litro==null?'—':'$'+unit.format(r.precio_por_litro),'num'),el('td',money.format(r.importe),'num'))
    const state=el('td'),d=days(r.fecha_vencimiento)
-   const label=r.estado==='Pagada'?'Pagada':r.ambiguo?'Revisar duplicados':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
+   const label=r.estado==='Pagada'?'Pagada':r.ambiguo?'Revisar datos':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
    const style=r.estado==='Pagada'?'paid':r.ambiguo||d<0?'late':d<=3?'soon':''
    state.append(el('span',label,'pill '+style));line.append(state)
    if(view==='history')line.append(el('td',r.fecha_pago?dateLabel(r.fecha_pago)+' '+r.fecha_pago.slice(11,16):'—'))

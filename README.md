@@ -82,8 +82,8 @@ El archivo database_extra.sql contiene una migración **manual** que propone un 
 
 ## Facturas Pipas
 - Ejecutar manualmente database_facturas_pipas.sql en cada base de inventarios utilizada, previa copia de seguridad. No altera capturas existentes.
-- /facturas-pipas.html: cada importe positivo de DetallePrecioInventario es un movimiento independiente; litros del detalle de precio o de compra de la misma etiqueta. Emisión = fecha del inventario; vencimiento = 15 días naturales.
+- /facturas-pipas.html: cada importe positivo de DetallePrecioInventario es un movimiento independiente; litros facturados exclusivamente de DetalleSubLitrosCompraInventario con el mismo id_inventario y etiqueta; nunca sustituir por litros recibidos. Emisión = fecha del inventario; vencimiento = 15 días naturales.
 - Conciliar pagos previos del Excel antes de usar el saldo: todos los movimientos históricos sin pago registrado se muestran pendientes. No realiza transferencias ni genera CFDI.
-- Marcar Pagada conserva una instantánea y fecha de registro del pago en SQL, sin borrar el inventario. No se permite alterar una factura pagada mediante el guardado normal de Inventarios. Las etiquetas duplicadas se muestran pero requieren revisión antes de pagar.
+- Marcar Pagada conserva una instantánea y fecha de registro del pago en SQL, sin borrar el inventario. No se permite alterar una factura pagada mediante el guardado normal de Inventarios. Las etiquetas duplicadas o sin un detalle positivo de litros facturados se muestran como pendientes de revisión y no pueden marcarse pagadas. No inferir equivalencias entre etiquetas históricas distintas.
 - Mantener el acceso privado/protegido conforme al sistema existente. No hay autenticación individual de operadores.
 - Antes de desplegar, ejecutar npm test y probar en una copia SQL real: varios importes de un producto, pago por lote, recarga, re-guardado sin duplicación y rechazo de modificación de factura pagada.

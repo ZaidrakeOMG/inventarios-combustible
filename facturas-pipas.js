@@ -2,14 +2,13 @@
 const SOURCE = [
   "SELECT i.id_inventario,d.id_detalle_precio,d.etiqueta,i.id_estacion,e.nombre_estacion,i.id_producto,p.nombre_producto,",
   "CONVERT(varchar(10),i.fecha,23) fecha_emision, CONVERT(varchar(10),DATEADD(day,15,CONVERT(date,i.fecha)),23) fecha_vencimiento,",
-  "CAST(d.importe AS decimal(18,4)) importe, CAST(COALESCE(NULLIF(s.litros,0),c.litros,0) AS decimal(18,3)) litros,",
-  "CAST(d.importe / NULLIF(COALESCE(NULLIF(s.litros,0),c.litros,0),0) AS decimal(18,8)) precio_por_litro,",
-  "CASE WHEN dc.n>1 OR s.n>1 OR c.n>1 THEN 1 ELSE 0 END ambiguo",
+  "CAST(d.importe AS decimal(18,4)) importe, CAST(CASE WHEN s.n=1 AND s.litros>0 THEN s.litros ELSE 0 END AS decimal(18,3)) litros,",
+  "CAST(d.importe / NULLIF(CASE WHEN s.n=1 AND s.litros>0 THEN s.litros ELSE 0 END,0) AS decimal(18,8)) precio_por_litro,",
+  "CASE WHEN dc.n>1 OR s.n<>1 OR ISNULL(s.litros,0)<=0 THEN 1 ELSE 0 END ambiguo",
   "FROM dbo.DetallePrecioInventario d JOIN dbo.Inventarios i ON i.id_inventario=d.id_inventario",
   "JOIN dbo.Estaciones e ON e.id_estacion=i.id_estacion JOIN dbo.Productos p ON p.id_producto=i.id_producto",
   "OUTER APPLY (SELECT COUNT(*) n FROM dbo.DetallePrecioInventario x WHERE x.id_inventario=d.id_inventario AND x.etiqueta=d.etiqueta) dc",
   "OUTER APPLY (SELECT MAX(x.litros) litros,COUNT(*) n FROM dbo.DetalleSubLitrosCompraInventario x WHERE x.id_inventario=d.id_inventario AND x.etiqueta=d.etiqueta) s",
-  "OUTER APPLY (SELECT MAX(x.litros) litros,COUNT(*) n FROM dbo.DetalleCompraInventario x WHERE x.id_inventario=d.id_inventario AND x.etiqueta=d.etiqueta) c",
   "WHERE d.importe>0"
 ].join(' ')
 function fail(message,status=409){const e=new Error(message);e.status=status;return e}
@@ -38,7 +37,7 @@ function validateSelection(items){
     if(!x||!Number.isInteger(x.id_inventario)||x.id_inventario<1||x.id_inventario>2147483647||
        typeof x.etiqueta!=='string'||!x.etiqueta.trim()||x.etiqueta.length>20||
        typeof x.importe!=='number'||!Number.isFinite(x.importe)||x.importe<=0||
-       typeof x.litros!=='number'||!Number.isFinite(x.litros)||x.litros<0||
+       typeof x.litros!=='number'||!Number.isFinite(x.litros)||x.litros<=0||
        typeof x.fecha_emision!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.fecha_emision))throw fail('Movimiento inválido.',400)
     const key=x.id_inventario+':'+x.etiqueta.toUpperCase()
     if(seen.has(key))throw fail('Movimiento repetido.',400)
@@ -79,7 +78,7 @@ function register(app,sql,getPool){
         }
         const result=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query(SOURCE+' AND i.id_inventario=@id AND d.etiqueta=@et')
         const row=result.recordset[0]
-        if(result.recordset.length!==1||row.ambiguo||!sameMovement(row,item))throw fail('El movimiento cambió o es ambiguo. Actualice antes de pagar.')
+        if(result.recordset.length!==1||row.ambiguo||!sameMovement(row,item))throw fail('El movimiento cambió, tiene etiquetas repetidas o no tiene litros facturados identificados. Revise Inventarios antes de pagar.')
         await new sql.Request(tx).input('id',sql.Int,row.id_inventario).input('et',sql.NVarChar(20),row.etiqueta)
           .input('est',sql.Int,row.id_estacion).input('nomest',sql.NVarChar(200),row.nombre_estacion)
           .input('prod',sql.Int,row.id_producto).input('nomprod',sql.NVarChar(200),row.nombre_producto)
