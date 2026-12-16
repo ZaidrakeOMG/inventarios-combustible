@@ -1,17 +1,14 @@
 <!DOCTYPE html>
 <html lang="es">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Facturas Pipas | Grupo ARY</title><link rel="stylesheet" href="/facturas-pipas.css?v=20261215-5"></head>
+<title>Facturas Pipas | Grupo ARY</title><link rel="stylesheet" href="/facturas-pipas.css?v=20261216-1"></head>
 <body><main class="fp">
 <header class="fp-header"><img src="/imagenes/ary.logo.png" alt="ARY"><div><small>GRUPO ARY GASOLINERAS</small><h1>Facturas Pipas</h1><p>Control de vencimientos y pagos</p></div><button id="refresh">Actualizar</button></header>
-<p id="source" class="muted"></p>
 <nav class="tabs" aria-label="Vistas"><button id="pending" class="active" aria-pressed="true">Facturas pendientes</button><button id="history" aria-pressed="false">Bitácora</button></nav>
-<p class="notice" id="fechaInicioAviso">Cada importe guardado en Inventarios es un movimiento. Vence a 15 días naturales de la fecha del inventario.</p>
-<section class="stats"><article>Facturas visibles<strong id="count">—</strong></article><article>Importe visible<strong id="total">—</strong></article><article>Pendiente vencido<strong id="overdue">—</strong></article></section>
 <section class="toolbar">
 <label>Estación<select id="station"><option value="">Todas las estaciones</option></select></label>
 <div id="dateTools"><label>Desde (emisión)<input type="date" id="from"></label><label>Hasta (opcional, 15 días inclusivos)<input type="date" id="to"></label><button id="search" type="button">Buscar por fecha</button><button id="clearDates" type="button">Limpiar fechas</button></div>
 <label id="statusWrap" hidden>Estado<select id="status"><option value="">Todos</option><option>Pendiente</option><option>Pagada</option><option>Sin seguimiento</option></select></label>
 <div id="paymentTools"><label class="all"><input type="checkbox" id="all"> Seleccionar visibles</label><button id="pay" disabled>Pagada (0)</button></div>
 </section><p id="message" role="status" aria-live="polite"></p><section id="tables"></section></main>
-<script src="/sql-source.js"></script><script src="/facturas-pipas.js?v=20261215-5"></script></body></html>
+<script src="/sql-source.js"></script><script src="/facturas-pipas.js?v=20261216-1"></script></body></html>

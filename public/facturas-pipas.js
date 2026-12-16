@@ -393,7 +393,6 @@ function crearMenuLateral() {
 crearMenuLateral()
 const $=id=>document.getElementById(id)
 const source=window.ArySqlSource.getSelection()
-$('source').textContent=source.server?'Origen: '+source.server+' / '+(source.database||'base configurada'):'Origen: Base central de Inventarios'
 const headers=source.server?{'X-SQL-Server':source.server,...(source.database?{'X-SQL-Database':source.database}:{})}:{}
 async function api(path,options={}){
  const r=await window.ArySqlSource.nativeFetch(path,{...options,cache:'no-store',headers:{...headers,...options.headers}})
@@ -422,8 +421,6 @@ function sync(){
 function render(){
  const list=visible(),groups=new Map(),ready=view==='history'?historyLoaded:loaded
  const outstanding=rows.filter(r=>r.estado==='Pendiente')
- $('count').textContent=ready?list.length:'—';$('total').textContent=ready?money.format(totalOf(list)):'—'
- $('overdue').textContent=ready?money.format(totalOf(list.filter(r=>r.estado==='Pendiente'&&days(r.fecha_vencimiento)<0))):'—'
  if(view==='pending'&&loaded)for(const station of stations){if(!$('station').value||String(station.id_estacion)===$('station').value)groups.set(station.id_estacion,[])}
  for(const r of list){if(!groups.has(r.id_estacion))groups.set(r.id_estacion,[]);groups.get(r.id_estacion).push(r)}
  $('tables').replaceChildren()
@@ -444,12 +441,13 @@ function render(){
    const line=el('tr')
    if(view==='pending'){
     const td=el('td'),check=el('input');check.type='checkbox';check.checked=selection.has(key(r));check.disabled=busy||!payable(r);check.setAttribute('aria-label','Seleccionar '+r.nombre_producto+' '+r.etiqueta)
-    check.onchange=()=>{if(check.checked)selection.add(key(r));else selection.delete(key(r));sync()};td.append(check);line.append(td)
+    line.classList.toggle('invoice-selected',check.checked)
+    check.onchange=()=>{if(check.checked)selection.add(key(r));else selection.delete(key(r));line.classList.toggle('invoice-selected',check.checked);sync()};td.append(check);line.append(td)
    }
    line.append(el('td',dateLabel(r.fecha_emision)),el('td',dateLabel(r.fecha_vencimiento)),el('td',r.nombre_producto),el('td',Number(r.litros)>0?qty.format(r.litros):'Sin litros','num'),el('td',r.precio_por_litro==null?'—':'$'+unit.format(r.precio_por_litro),'num'),el('td',money.format(r.importe),'num'))
-   const state=el('td'),d=days(r.fecha_vencimiento)
-   const label=r.estado==='Pagada'?'Pagada':r.estado==='Sin seguimiento'?'Sin seguimiento':r.ambiguo?'Revisar datos':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
-   const style=r.estado==='Pagada'?'paid':r.estado==='Sin seguimiento'?'':r.ambiguo||d<0?'late':d<=3?'soon':''
+   const state=el('td'),d=view==='pending'?days(r.fecha_vencimiento):null
+   const label=r.estado==='Pagada'?'Pagada':r.estado==='Sin seguimiento'?'Sin seguimiento':r.ambiguo?'Revisar datos':d===null?'Pendiente':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
+   const style=r.estado==='Pagada'?'paid':r.estado==='Sin seguimiento'?'':r.ambiguo?'late':d===null?'':d<0?'late':d<=3?'soon':''
    state.append(el('span',label,'pill '+style));line.append(state)
    if(view==='history')line.append(el('td',r.fecha_pago?dateLabel(r.fecha_pago)+' '+r.fecha_pago.slice(11,16):'—'))
    body.append(line)
@@ -480,7 +478,6 @@ async function load(){
  if(busy)return;busy=true;selection.clear();sync();msg('Consultando inventarios…')
  try{
   const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];loaded=true
-  if(data.fecha_inicio)$('fechaInicioAviso').textContent='Pendientes desde '+dateLabel(data.fecha_inicio)+'. Usa Buscar por fecha para consultar Bitácora desde cualquier pestaña. Una fecha inicial sin fecha final consulta 15 días incluyendo la fecha inicial. El crédito actual del control no cambia con las consultas históricas.'
   const old=$('station').value
   $('station').replaceChildren(new Option('Todas las estaciones',''))
   for(const s of stations)$('station').add(new Option(s.nombre_estacion,String(s.id_estacion)))
