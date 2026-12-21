@@ -78,3 +78,15 @@ La prueba de integración contra bases y tanques reales sigue siendo indispensab
 ### Integridad SQL opcional
 
 El archivo database_extra.sql contiene una migración **manual** que propone un índice único por fecha/estación/combustible. Si ya hay duplicados, los muestra y no modifica ni elimina ninguno. No se ejecuta durante npm start ni durante git pull; revisar primero con un administrador de SQL Server y respaldo reciente.
+
+
+## Facturas Pipas
+- Ejecutar manualmente database_facturas_pipas.sql en cada base de inventarios utilizada, previa copia de seguridad. No altera capturas existentes.
+- /facturas-pipas.html: cada importe positivo de DetallePrecioInventario es un movimiento independiente; litros facturados exclusivamente de DetalleSubLitrosCompraInventario con el mismo id_inventario y etiqueta; nunca sustituir por litros recibidos. Emisión = fecha del inventario; vencimiento = 15 días naturales.
+- Inicio del control fijo: 2026-12-14, configurable en .env con FACTURAS_PIPAS_FECHA_INICIO=AAAA-MM-DD. Solo se muestran facturas emitidas desde ese día (incluido), pendientes o pagadas; las pendientes permanecen visibles hasta pagarse, incluso vencidas. No usar un filtro móvil de ayer. Las facturas previas se pueden consultar por fecha o rango en Bitácora como Sin seguimiento (salvo si ya tienen registro de pago), sin modificar el saldo ni permitir marcarlas pagadas. Conciliar cualquier deuda anterior por separado. El crédito disponible actual por estación es el límite menos todas las facturas pendientes desde el inicio, sin depender de filtros de Bitácora. Los límites corresponden a IDs 1–7 del catálogo central: 3M, 3M, 2.5M, 3.5M, 3M, 6M y 8M MXN; verificar el catálogo si se usa otra base. No realiza transferencias ni genera CFDI.
+- Marcar Pagada conserva una instantánea y fecha de registro del pago en SQL, sin borrar el inventario. No se permite alterar una factura pagada mediante el guardado normal de Inventarios. Las etiquetas duplicadas o sin un detalle positivo de litros facturados se muestran como pendientes de revisión y no pueden marcarse pagadas. No inferir equivalencias entre etiquetas históricas distintas.
+- Mantener el acceso privado/protegido conforme al sistema existente. No hay autenticación individual de operadores.
+- Antes de desplegar, ejecutar npm test y probar en una copia SQL real: varios importes de un producto, pago por lote, recarga, re-guardado sin duplicación y rechazo de modificación de factura pagada.
+- El buscador de fechas está visible en ambas pestañas. Buscar abre Bitácora con el rango elegido (una sola fecha inicial consulta 15 días contando la fecha inicial); no modifica pendientes ni crédito. Las facturas anteriores al inicio se identifican como Sin seguimiento.
+
+- Si se busca solo una fecha inicial, el rango histórico termina 14 días naturales después (15 fechas contando ambos extremos); para un solo día, indicar la misma fecha en ambos campos. El resumen del rango descuenta importes sin pago registrado y se distingue del crédito actual del control. Las facturas anteriores al inicio no tienen estado de pago confirmado y su crédito del periodo es solo estimado.
