@@ -9,6 +9,7 @@ const fs = require('fs')
 const http = require('http')
 const https = require('https')
 const app = express()
+const facturasPipas = require('./facturas-pipas')
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 8080
 const HTTP_PORT = Number.parseInt(process.env.HTTP_PORT, 10) || 0
@@ -901,6 +902,7 @@ app.post('/api/inventarios/precio-confirmado', async (req, res) => {
   }
 })
 
+facturasPipas.register(app, sql, getPool)
 const comprasXML = require('./lib/compras-api')({ app, sql, getPool })
 
 app.post('/api/inventarios/guardar', async (req, res) => {
@@ -918,6 +920,7 @@ app.post('/api/inventarios/guardar', async (req, res) => {
     transaction = new sql.Transaction(p)
 
     await transaction.begin()
+    const facturasHabilitadas = await facturasPipas.hasSchema(new sql.Request(transaction))
 
     for (const item of registros) {
       const idEstacion = Number(item.id_estacion)
@@ -1233,6 +1236,7 @@ const preciosParaGuardar = hayPrecioDetalleCapturado
             )
           `)
       }
+      if (facturasHabilitadas) await facturasPipas.assertPaidUnchanged(sql, transaction, idInventario)
     }
 
     if (req.body.facturas !== undefined) await comprasXML.guardarFacturas(transaction, fecha, req.body.facturas)

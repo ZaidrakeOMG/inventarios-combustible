@@ -1082,6 +1082,7 @@ function crearMenuLateral() {
         <span class="ary-sidebar-icon">💲</span>
         <span class="ary-sidebar-text">Costos Promedio</span>
       </a>
+      <a class="ary-sidebar-link" href="/facturas-pipas.html" data-menu-link="facturas-pipas.html"><span class="ary-sidebar-icon">🧾</span><span class="ary-sidebar-text">Facturas Pipas</span></a>
       <a class="ary-sidebar-link" href="/reportes.html" data-proximo="1">
         <span class="ary-sidebar-icon">📊</span>
         <span class="ary-sidebar-text">Reportes</span>

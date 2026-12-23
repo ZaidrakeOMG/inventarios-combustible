@@ -1360,6 +1360,10 @@ function crearMenuLateral() {
         <span class="ary-sidebar-icon">💲</span>
         <span class="ary-sidebar-text">Costos Promedio</span>
       </a>
+      <a class="ary-sidebar-link" href="/facturas-pipas.html" data-menu-link="facturas-pipas.html">
+        <span class="ary-sidebar-icon">🧾</span>
+        <span class="ary-sidebar-text">Facturas Pipas</span>
+      </a>
       <a class="ary-sidebar-link" href="/reportes.html" data-menu-link="reportes.html"><span class="ary-sidebar-icon">▤</span><span class="ary-sidebar-text">Reportes</span></a>
       <a class="ary-sidebar-link" href="/ayuda.html" data-proximo="1">
         <span class="ary-sidebar-icon">❔</span>
@@ -2609,11 +2613,9 @@ function renderParametros(estacion) {
 function renderCompraInput(estacion, producto, fecha) {
   const ids = obtenerIds(estacion, producto)
   const valor = compraDia(estacion, producto, fecha)
-  const movimientos = state.compras.filter(m => String(m.fecha_compra).slice(0,10) === fecha && Number(m.id_estacion) === ids.id_estacion && Number(m.id_producto) === ids.id_producto)
 
   return `
     <input class="compra-input ${valorCero(valor) ? 'zero-muted' : ''}" type="text" inputmode="decimal" autocomplete="off" placeholder="Compra" value="${valorCero(valor) ? '' : litros(valor)}" data-compra="1" data-fecha-compra="${fecha}" data-id-estacion="${ids.id_estacion}" data-id-producto="${ids.id_producto}">
-    ${movimientos.map(m => `<button class="ary-pipa-notas" type="button" data-pipa-importe="${Number(m.id_pipas_compra_programada)}">Importe / notas</button>`).join('')}
   `
 }
 
