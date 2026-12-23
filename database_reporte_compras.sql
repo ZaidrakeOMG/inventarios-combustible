@@ -10,6 +10,7 @@ BEGIN
    id_estacion INT NOT NULL REFERENCES dbo.Estaciones(id_estacion),
    id_producto INT NOT NULL REFERENCES dbo.Productos(id_producto),
    fecha_inventario DATE NOT NULL,
+   movimiento NVARCHAR(20) NOT NULL,
    fecha_factura DATE NOT NULL,
    folio NVARCHAR(100) NOT NULL,
    litros_factura DECIMAL(18,3) NOT NULL CHECK(litros_factura>0),
