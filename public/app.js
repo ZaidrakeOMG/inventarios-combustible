@@ -457,6 +457,7 @@ function crearMenuLateral() {
         <span class="ary-sidebar-icon">💲</span>
         <span class="ary-sidebar-text">Costos Promedio</span>
       </a>
+      <a class="ary-sidebar-link" href="/reportes.html" data-menu-link="reportes.html"><span class="ary-sidebar-icon">▤</span><span class="ary-sidebar-text">Reportes</span></a>
       <a class="ary-sidebar-link" href="/ayuda.html" data-proximo="1">
         <span class="ary-sidebar-icon">❔</span>
         <span class="ary-sidebar-text">Ayuda</span>
@@ -1647,7 +1648,8 @@ async function guardar() {
     .map(limpiarRegistroParaGuardar)
     .filter(registroTieneCaptura)
 
-  if (!registros.length) {
+  const facturas = window.AryComprasXML ? window.AryComprasXML.items(fechaInput.value) : []
+  if (!registros.length && !facturas.length) {
     notify('No hay datos por guardar')
     return
   }
@@ -1661,7 +1663,8 @@ async function guardar() {
       cache: 'no-store',
       body: JSON.stringify({
         fecha: fechaInput.value,
-        registros
+        registros,
+        facturas
       })
     })
 
@@ -1670,6 +1673,7 @@ async function guardar() {
       throw new Error(error.message || 'No se pudo guardar')
     }
 
+    window.AryComprasXML?.limpiar(facturas)
     limpiarCacheInventarioServidor()
     notify('Inventario guardado correctamente')
 
@@ -1756,7 +1760,7 @@ function render() {
                 <th>Producto</th>
                 <th>Inv. inicial</th>
                 <th >Litros compra</th>
-                <th class="th-documentos-compra"></th>
+                <th class="th-documentos-compra">XML</th>
                 <th>Precio por litro</th>
                 <th>Inv. final</th>
                 <th >Venta</th>
@@ -1786,6 +1790,7 @@ function render() {
                         title="Documentos de compra recibidos"
                         ${registro.precio_confirmado ? 'checked' : ''}
                       >
+                      <button type="button" class="ary-xml-btn" data-xml-compra="1" title="Cargar facturas XML">XML</button>
                     </div>
                   </td>
                   <td>${renderSubbox(registro, 'precios')}</td>

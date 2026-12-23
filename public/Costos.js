@@ -1087,6 +1087,7 @@ function crearMenuLateral() {
         <span class="ary-sidebar-text">Reportes</span>
         <span class="ary-sidebar-badge">Próximo</span>
       </a>
+      <a class="ary-sidebar-link" href="/reportes.html" data-menu-link="reportes.html"><span class="ary-sidebar-icon">▤</span><span class="ary-sidebar-text">Reportes</span></a>
       <a class="ary-sidebar-link" href="/ayuda.html" data-proximo="1">
         <span class="ary-sidebar-icon">❔</span>
         <span class="ary-sidebar-text">Ayuda</span>

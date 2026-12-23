@@ -901,6 +901,8 @@ app.post('/api/inventarios/precio-confirmado', async (req, res) => {
   }
 })
 
+const comprasXML = require('./lib/compras-api')({ app, sql, getPool })
+
 app.post('/api/inventarios/guardar', async (req, res) => {
   const fecha = req.body.fecha
   const registros = Array.isArray(req.body.registros) ? req.body.registros : []
@@ -1233,6 +1235,7 @@ const preciosParaGuardar = hayPrecioDetalleCapturado
       }
     }
 
+    if (req.body.facturas !== undefined) await comprasXML.guardarFacturas(transaction, fecha, req.body.facturas)
     await transaction.commit()
 
     res.json({
