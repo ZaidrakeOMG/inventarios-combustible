@@ -102,7 +102,7 @@ function register(app,sql,getPool){
     let tx
     try{
       const item=validateSelection([req.body?.movimiento])[0], notas=req.body?.notas
-      if(!Array.isArray(notas)||!notas.length||notas.length>100||notas.some(n=>!n||typeof n.concepto!=='string'||!n.concepto.trim()||n.concepto.length>300||typeof n.importe!=='number'||!Number.isFinite(n.importe)||n.importe<=0||n.importe>1e10||Math.abs(n.importe*100-Math.round(n.importe*100))>0.001))throw fail('Capture concepto e importe positivo de cada nota.',400)
+      if(!Array.isArray(notas)||!notas.length||notas.length>100||notas.some(n=>!n||typeof n.importe!=='number'||!Number.isFinite(n.importe)||n.importe<=0||n.importe>1e10||Math.abs(n.importe*100-Math.round(n.importe*100))>0.001))throw fail('Capture el importe positivo de cada nota.',400)
       const pool=await getPool(req)
       if(!await hasSchema(pool.request())||!await notasDisponibles(pool.request()))throw fail('Ejecute la migración de notas de Facturas Pipas.',503)
       tx=new sql.Transaction(pool);await tx.begin()
@@ -115,7 +115,7 @@ function register(app,sql,getPool){
       if(current.recordset.length!==1||row.ambiguo||!sameMovement(row,item))throw fail('El movimiento cambió o es ambiguo. Actualice la vista.')
       const prior=await notasMovimiento(sql,tx,item.id_inventario,item.etiqueta)
       if(neto(row.importe,[...prior,...notas])<0)throw fail('Las notas superan el importe original.',400)
-      for(const n of notas)await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).input('concepto',sql.NVarChar(300),n.concepto.trim()).input('importe',sql.Decimal(18,2),n.importe).query('INSERT INTO dbo.FacturasPipasNotas(id_inventario,etiqueta,concepto,importe) VALUES(@id,@et,@concepto,@importe)')
+      for(const [i,n] of notas.entries())await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).input('concepto',sql.NVarChar(300),'Nota '+(prior.length+i+1)).input('importe',sql.Decimal(18,2),n.importe).query('INSERT INTO dbo.FacturasPipasNotas(id_inventario,etiqueta,concepto,importe) VALUES(@id,@et,@concepto,@importe)')
       await tx.commit();tx=null;res.json({ok:true})
     }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}
   })
