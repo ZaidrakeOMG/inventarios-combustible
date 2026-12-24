@@ -1730,6 +1730,12 @@ function renderSubbox(registro, tipo) {
   `
 }
 
+if(window.AryComprasXML) window.AryComprasXML.movimientos = (idEstacion,idProducto) => {
+  guardarInputsVisibles()
+  const registro=getRegistro(idEstacion,idProducto)
+  return registro ? limpiarRegistroParaGuardar(registro).compras.filter(x=>Number(x.litros)>0) : []
+}
+
 function render() {
   const estaciones = [...new Map(state.registros.map(x => [x.id_estacion, x.nombre_estacion])).entries()]
 

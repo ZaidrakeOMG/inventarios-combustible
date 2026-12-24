@@ -93,3 +93,6 @@ El archivo database_extra.sql contiene una migración **manual** que propone un 
 
 ### Reporte de compras y notas de Facturas Pipas
 Ejecutar database_facturas_pipas.sql si aún no existe el control de pagos, database_facturas_pipas_notas.sql para las notas, y database_reporte_compras.sql para XML y Reportes. Las notas reducen el neto de cada movimiento F1/F2 de Facturas Pipas y no alteran la captura de inventario. Las facturas pagadas conservan su historial. Las tablas PipasImportes/PipasNotasImporte de la versión anterior no se utilizan; no se borran automáticamente.
+
+### XML de varios movimientos
+En instalaciones existentes ejecutar database_facturas_xml_movimientos.sql después de respaldar la base. En instalaciones nuevas database_reporte_compras.sql ya incluye la migración. Un UUID conserva una única fila fiscal; puede tener varias etiquetas F1/F2 de la misma fecha, estación y producto. Reimportar el mismo XML añade etiquetas faltantes sin duplicar la factura. El reporte suma cada movimiento una sola vez entre las facturas del rango consultado; conserva una fila por UUID. No distribuye impuestos entre movimientos. Para asociar un movimiento nuevo debe existir una captura con litros de compra positivos.
