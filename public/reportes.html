@@ -1,3 +1,25 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reporte de compras · ARY</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#14212c;font:14px system-ui,sans-serif}nav{position:fixed;inset:0 auto 0 0;width:190px;background:#142b23;color:white;padding:26px 14px}nav a{display:block;color:#fff;text-decoration:none;padding:12px 10px;border-radius:8px}nav .active{background:#187444}main{margin-left:190px;padding:28px}h1{margin:4px 0}small{color:#64748b}.filters,.group{background:white;border:1px solid #dbe1e8;border-radius:12px;padding:16px;margin:18px 0}.filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap}label{display:grid;gap:5px;font-size:12px;font-weight:600}input,select,button{padding:10px;border:1px solid #c8d1dc;border-radius:7px;background:white;font:inherit}button{cursor:pointer}button.primary{background:#187444;color:white;border-color:#187444}.group{padding:0;overflow:hidden}.group h2{margin:0;padding:12px 16px;background:#187444;color:#fff;font-size:16px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:10px 12px;border-bottom:1px solid #e5e9ef;text-align:right}th{background:#f1f4f7;font-size:12px}th:nth-child(-n+3),td:nth-child(-n+3){text-align:left}td:nth-child(2),td:nth-child(3){font-weight:600}tfoot{background:#eaf3ed;font-weight:700}.error{color:#b91c1c}#totales{font-size:16px;font-weight:600}@media(max-width:700px){nav{position:static;width:auto;display:flex;flex-wrap:wrap;padding:8px}main{margin:0;padding:12px}}@media print{nav,.filters,.no-print{display:none}main{margin:0;padding:0}.group{break-inside:auto}.scroll{overflow:visible}table{font-size:8px}th,td{padding:3px;white-space:normal}@page{size:landscape;margin:8mm}}
-</style></head><body><nav><strong>GRUPO ARY</strong><a href="/index.html">Inventarios</a><a href="/pipas.html">Programación de pipas</a><a href="/Costos.html">Costos promedio</a><a href="/facturas-pipas.html">Facturas Pipas</a><a class="active" href="/reportes.html">Reportes</a></nav><main><small>GRUPO ARY GASOLINERAS</small><h1>Reporte de compras de combustible</h1><p>Facturas XML conciliadas por estación, producto y movimiento.</p><div class="filters"><label>Fecha inicial de factura<input type="date" id="desde"></label><label>Fecha final de factura<input type="date" id="hasta"></label><label>Estación<select id="estacion"><option value="0">Todas las estaciones</option></select></label><label>Producto<select id="producto"><option value="0">Todos los productos</option></select></label><button class="primary" id="buscar">Buscar</button><button id="excel">Exportar CSV</button><button id="pdf">Imprimir / PDF</button></div><p id="estado" role="status"></p><div id="totales"></div><div id="resultado"></div></main><script src="sql-source.js"></script><script src="reportes.js?v=20261224-multi"></script></body></html>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reportes | Grupo ARY</title>
+<link rel="stylesheet" href="/facturas-pipas.css?v=20261224-notas-3">
+<link rel="stylesheet" href="/reportes.css?v=20261224-2">
+</head>
+<body><main class="fp rp">
+<header class="fp-header"><img src="/imagenes/ary.logo.png" alt="ARY"><div><small>GRUPO ARY GASOLINERAS</small><h1>Reportes</h1><p>Reporte de compras de combustible</p></div></header>
+<nav class="tabs" aria-label="Tipos de reporte"><button class="active" type="button" aria-current="page">Compras de combustible</button></nav>
+<section class="toolbar">
+<label>Estación<select id="estacion"><option value="0">Todas las estaciones</option></select></label>
+<label>Producto<select id="producto"><option value="0">Todos los productos</option></select></label>
+<label>Fecha inicial<input type="date" id="desde" required></label>
+<label>Fecha final<input type="date" id="hasta" required></label>
+<button type="button" id="buscar">Buscar</button>
+<div class="rp-export"><button type="button" id="excel" disabled>Exportar Excel</button><button type="button" id="pdf" disabled>PDF / Imprimir</button></div>
+</section>
+<p id="estado" role="status" aria-live="polite"></p>
+<div id="totales" class="rp-summary" hidden></div>
+<div id="resultado"></div>
+</main>
+<script src="/sql-source.js"></script><script src="/reportes-menu.js?v=20261224-2"></script><script src="/reportes-xlsx.js?v=20261224-2"></script><script src="/reportes.js?v=20261224-2"></script>
+</body></html>

@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {parts,build,spans,headers}=require('../public/reportes-xlsx');
+const a={nombre_estacion:'ARY SUPER SERVICIOS I',fecha:'2026-11-05',folio:'B195948',nombre_producto:'PREMIUM',fecha_inventario:'2026-11-05',movimiento:'F1',litros_inventario:19942,litros_factura:9985,precio_litro:22.314386,ieps_reporte:7212.70671,subtotal_reporte:215603.9375,iva:34496.63,total:257305.77421,uuid:'example'};
+const b={...a,folio:'B195951',litros_inventario:null,litros_factura:9955,uuid:'example2'};
+test('11 columnas, un movimiento compartido y fórmulas del formato',()=>{const p=parts([a,b]);const s=p['xl/worksheets/sheet1.xml'];assert.equal(headers.length,11);assert.match(s,/<mergeCell ref="D2:D3"/);assert.match(s,/<f>J2-I2-H2<\/f>/);assert.match(s,/<f>I2\/0.16<\/f>/);assert.match(s,/<f>SUM\(J2:J3\)<\/f>/);assert.match(s,/<v>19942<\/v>/);assert.match(p['xl/workbook.xml'],/name="ARY I"/);assert.match(p['xl/styles.xml'],/Century Gothic/);});
+test('una hoja por estación y no combinar asociaciones distintas',()=>{const other={...b,nombre_estacion:'ARY SUPER SERVICIOS II',movimiento:'F2'};assert.equal(spans([a,{...b,movimiento:'F2'}]).size,0);assert.match(parts([a,other])['xl/workbook.xml'],/name="ARY II"/);});
+test('ZIP OOXML con directorio central y archivos completos',()=>{const bytes=build([a,b]);const v=new DataView(bytes.buffer);assert.equal(v.getUint32(0,true),0x04034b50);assert.equal(v.getUint32(bytes.length-22,true),0x06054b50);let offset=0,count=0;while(v.getUint32(offset,true)===0x04034b50){const n=v.getUint16(offset+26,true),extra=v.getUint16(offset+28,true),size=v.getUint32(offset+18,true);offset+=30+n+extra+size;count++;}assert.equal(v.getUint32(offset,true),0x02014b50);assert.equal(count,6);});
