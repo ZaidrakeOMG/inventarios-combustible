@@ -3,8 +3,9 @@ const assert=require('node:assert/strict')
 const {register}=require('../facturas-pipas')
 const movement={id_inventario:1,etiqueta:'F1',importe:1000,importe_neto:1000,litros:50,fecha_emision:'2026-12-20',id_estacion:1,nombre_estacion:'ARY I',id_producto:1,nombre_producto:'MAGNA'}
 const second={...movement,id_inventario:2,etiqueta:'F2'}
+const pagoFecha='2026-12-29 09:00:00'
 function harness({schema=true,prior=[]}={}){
- const paid=new Map(prior.map(x=>[x.id_inventario,x])),tracking=new Map(),routes={},queries=[]
+ const paid=new Map(prior.map(x=>[x.id_inventario,{...x,fecha_pago:pagoFecha}])),tracking=new Map(),routes={},queries=[]
  let commits=0,rollbacks=0
  class Transaction{
   async begin(){this.paid=new Map(paid);this.tracking=new Map(tracking)}
@@ -20,11 +21,13 @@ function harness({schema=true,prior=[]}={}){
    if(q.startsWith('SELECT id_inventario FROM dbo.Inventarios'))return out([{id_inventario:id}])
    if(q.startsWith('SELECT id_inventario,etiqueta,importe,litros'))return out(t.paid.has(id)?[t.paid.get(id)]:[])
    if(q.startsWith('SELECT i.id_inventario'))return out([id===1?movement:second])
-   if(q.startsWith('INSERT INTO dbo.FacturasPipasPagadas')){t.paid.set(id,id===1?movement:second);return out([])}
+   if(q.startsWith('INSERT INTO dbo.FacturasPipasPagadas')){t.paid.set(id,{...(id===1?movement:second),fecha_pago:pagoFecha});return out([])}
    if(q.startsWith('INSERT INTO dbo.FacturasPipasComplementos')){t.tracking.set(id,null);return out([])}
    if(q.startsWith('SELECT fecha_complemento'))return out(t.tracking.has(id)?[{fecha_complemento:t.tracking.get(id)}]:[])
    if(q.startsWith('UPDATE dbo.FacturasPipasComplementos')){t.tracking.set(id,'2026-12-29 10:00:00');return out([])}
-   if(q.startsWith('WITH movimientos'))return out([...t.paid.values()].map(x=>({...x,estado:'Pagada',complemento_pendiente:t.tracking.has(x.id_inventario)&&!t.tracking.get(x.id_inventario),fecha_complemento:t.tracking.get(x.id_inventario)||null})))
+   if(q.startsWith('DELETE FROM dbo.FacturasPipasComplementos')){const deleted=t.tracking.has(id)&&t.tracking.get(id)===null&&t.tracking.delete(id);return {rowsAffected:[deleted?1:0]}}
+   if(q.startsWith('DELETE FROM dbo.FacturasPipasPagadas')){assert.equal(t.tracking.has(id),false);return {rowsAffected:[t.paid.delete(id)?1:0]}}
+   if(q.startsWith('WITH movimientos'))return out([movement,second].map(x=>t.paid.has(x.id_inventario)?({...t.paid.get(x.id_inventario),estado:'Pagada',complemento_pendiente:t.tracking.has(x.id_inventario)&&!t.tracking.get(x.id_inventario),fecha_complemento:t.tracking.get(x.id_inventario)||null}):({...x,estado:'Pendiente',fecha_pago:null,complemento_pendiente:false,fecha_complemento:null})))
    if(q.startsWith('SELECT id_estacion,nombre_estacion'))return out([])
    throw new Error('Unexpected query: '+q)
   }
@@ -48,4 +51,26 @@ test('no acepta complementos de facturas sin pago y no presupone seguimiento de 
 })
 test('sin migración informa el requisito y no registra pagos ni complementos',async()=>{
  const h=harness({schema:false});const list=await h.call('GET','');assert.equal(list.code,200);assert.equal(list.data.complementos_habilitados,false);assert.equal((await h.call('POST','/pagadas',[movement])).code,503);assert.equal((await h.call('POST','/complementos',[movement])).code,503);assert.equal(h.paid.size,0)
+})
+
+test('quitar marca de pago vuelve la factura a pendiente y permite volver a marcarla',async()=>{
+ const h=harness();assert.equal((await h.call('POST','/pagadas',[movement])).code,200)
+ const marked=(await h.call('GET','')).data.rows[0];assert.equal(marked.estado,'Pagada')
+ assert.equal((await h.call('POST','/desmarcar-pagadas',[marked])).code,200)
+ assert.equal(h.paid.has(1),false);assert.equal(h.tracking.has(1),false)
+ const list=(await h.call('GET','')).data.rows
+ assert.equal(list[0].estado,'Pendiente');assert.equal(list[0].importe,movement.importe);assert.equal(list[0].fecha_pago,null)
+ assert.equal(list.filter(x=>x.estado==='Pendiente').reduce((n,x)=>n+x.importe,0),2000)
+ assert.equal((await h.call('POST','/pagadas',[movement])).code,200)
+ assert.equal(h.paid.has(1),true);assert.equal(h.tracking.get(1),null)
+})
+test('desmarcar protege complementos registrados, pagos antiguos y solicitudes desactualizadas',async()=>{
+ const h=harness({prior:[second]});await h.call('POST','/pagadas',[movement])
+ const marked={...movement,fecha_pago:pagoFecha},old={...second,fecha_pago:pagoFecha}
+ assert.equal((await h.call('POST','/desmarcar-pagadas',[{...marked,fecha_pago:'2026-12-28 09:00:00'}])).code,409)
+ assert.equal((await h.call('POST','/desmarcar-pagadas',[marked,old])).code,409)
+ assert.equal(h.paid.has(1),true);assert.equal(h.tracking.has(1),true)
+ assert.equal((await h.call('POST','/complementos',[movement])).code,200)
+ assert.equal((await h.call('POST','/desmarcar-pagadas',[marked])).code,409)
+ assert.equal(h.paid.size,2);assert.ok(h.tracking.get(1))
 })

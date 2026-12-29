@@ -26,3 +26,6 @@
 
 #paymentTools{flex-wrap:wrap;gap:9px}#markPaid{background:#e2eaf3;color:#334155}.fp-state-select{max-width:100%;border:1px solid #cbd5e1;cursor:pointer;font-family:inherit;outline-offset:2px}.fp-state-select:disabled{cursor:not-allowed}.fp-complement-status{display:block;font-size:10px;color:#64748b;margin-top:4px;white-space:normal}.invoice-table.history-table{min-width:1090px}.station-total{flex-wrap:wrap}.station-total .complement-total{color:#475569;font-size:13px;margin-right:auto}
 .history-table th:nth-child(1),.history-table th:nth-child(2){width:10%}.history-table th:nth-child(3){width:11%}.history-table th:nth-child(4){width:8%}.history-table th:nth-child(5){width:9%}.history-table th:nth-child(6),.history-table th:nth-child(7){width:15%}.history-table th:nth-child(8),.history-table th:nth-child(9){width:11%}.history-table tr>*:nth-child(9){text-align:center}
+
+/* El pago se distingue en toda la fila, no solo en el estado. */
+.invoice-table tbody tr.invoice-paid,.invoice-table tbody tr.invoice-paid:hover{background:#e6f5e9}.invoice-table tbody tr.invoice-paid.invoice-selected,.invoice-table tbody tr.invoice-paid.invoice-selected:hover{background:#d0ebd8}.invoice-table tbody tr.invoice-paid .fp-state-select{border-color:#b9dfc5;color:#166534;background:#dcfce7}

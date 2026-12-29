@@ -466,6 +466,7 @@ function render(){
   const body=el('tbody')
   for(const r of group){
    const line=el('tr')
+   if(r.estado==='Pagada')line.classList.add('invoice-paid')
    if(view==='pending'){
     const td=el('td'),check=el('input');check.type='checkbox';check.checked=selection.has(key(r));check.disabled=busy||!selectable(r);check.setAttribute('aria-label','Seleccionar '+r.nombre_producto+' '+r.etiqueta)
     line.classList.toggle('invoice-selected',check.checked)
@@ -475,11 +476,11 @@ function render(){
    const state=el('td'),d=view==='pending'?days(r.fecha_vencimiento):null
    const label=r.estado==='Pagada'?'Pagada':r.estado==='Sin seguimiento'?'Sin seguimiento':r.ambiguo?'Revisar datos':d===null?'Pendiente':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
    const style=r.estado==='Pagada'?'paid':r.estado==='Sin seguimiento'?'':r.ambiguo?'late':d===null?'':d<0?'late':d<=3?'soon':''
-   if(view==='pending'&&payable(r)&&complementosHabilitados){
+   if(view==='pending'&&(payable(r)||complementable(r))&&complementosHabilitados){
     const select=el('select',undefined,'pill fp-state-select '+style)
     select.setAttribute('aria-label','Estado de '+r.nombre_producto+' '+r.etiqueta)
-    select.add(new Option(label,'actual'));select.add(new Option('Pagada','pagada'));select.disabled=busy
-    select.onchange=()=>{if(select.value==='pagada'){select.value='actual';registrar([r],false)}}
+    select.add(new Option(label,'actual'));select.add(new Option(complementable(r)?'Quitar estado de pagada':'Pagada',complementable(r)?'desmarcar-pagadas':'pagadas'));select.disabled=busy
+    select.onchange=()=>{const accion=select.value;select.value='actual';if(accion!=='actual')registrar([r],accion)}
     state.append(select)
    }else state.append(el('span',label,'pill '+style))
    if(r.estado==='Pagada')state.append(el('small',r.complemento_pendiente?'Pendiente de complemento':r.fecha_complemento?'Complemento registrado':'Registro anterior','fp-complement-status'))
@@ -536,20 +537,20 @@ $('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={d
 for(const id of ['from','to'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search').click()}})
 $('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(selectable).map(key):[]);render()}
 $('refresh').onclick=load
-$('markPaid').onclick=()=>registrar(visible().filter(r=>payable(r)&&selection.has(key(r))),false)
-$('pay').onclick=()=>registrar(visible().filter(r=>complementable(r)&&selection.has(key(r))),true)
-async function registrar(selected,complemento){
+$('markPaid').onclick=()=>registrar(visible().filter(r=>payable(r)&&selection.has(key(r))),'pagadas')
+$('pay').onclick=()=>registrar(visible().filter(r=>complementable(r)&&selection.has(key(r))),'complementos')
+async function registrar(selected,accion){
  if(busy||view!=='pending'||!complementosHabilitados||!selected.length)return
  if(selected.length>200){msg('Seleccione como máximo 200 facturas por operación.',true);return}
+ const complemento=accion==='complementos',desmarcar=accion==='desmarcar-pagadas'
  const total=money.format(totalOf(selected))
- const pregunta=complemento?'¿Registrar como recibidos los complementos de '+selected.length+' factura(s) por '+total+'? Pasarán a Bitácora.':'¿Marcar '+selected.length+' factura(s) por '+total+' como pagadas? Quedarán pendientes de complemento. Esto no realiza una transferencia.'
+ const pregunta=desmarcar?'¿Quitar el estado de pagada de '+selected.length+' factura(s) por '+total+'? Volverán a estar pendientes y el importe se descontará del crédito disponible.':complemento?'¿Registrar como recibidos los complementos de '+selected.length+' factura(s) por '+total+'? Pasarán a Bitácora.':'¿Marcar '+selected.length+' factura(s) por '+total+' como pagadas? Quedarán pendientes de complemento. Esto no realiza una transferencia.'
  if(!window.confirm(pregunta))return
- busy=true;render();msg(complemento?'Registrando complementos…':'Registrando pagos…')
+ busy=true;render();msg(desmarcar?'Quitando marca de pago…':complemento?'Registrando complementos…':'Registrando pagos…')
  try{
-  await api('/api/facturas-pipas/'+(complemento?'complementos':'pagadas'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({movimientos:selected.map(r=>({id_inventario:r.id_inventario,etiqueta:r.etiqueta,importe:Number(r.importe),importe_neto:importeNeto(r),litros:Number(r.litros),fecha_emision:r.fecha_emision}))})})
-  // Recargar desde el servidor para obtener fechas, identificadores y crédito actualizado.
+  await api('/api/facturas-pipas/'+accion,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({movimientos:selected.map(r=>({id_inventario:r.id_inventario,etiqueta:r.etiqueta,importe:Number(r.importe),importe_neto:importeNeto(r),litros:Number(r.litros),fecha_emision:r.fecha_emision,fecha_pago:r.fecha_pago}))})})
   selection.clear();historyLoaded=false;busy=false;await load()
-  if(loaded)msg(complemento?'Complementos registrados. Consulte Bitácora.':'Pagos registrados. Pendientes de complemento de pago.')
+  if(loaded)msg(desmarcar?'El estado de pagada se quitó. Crédito actualizado.':complemento?'Complementos registrados. Consulte Bitácora.':'Pagos registrados. Pendientes de complemento de pago.')
  }catch(e){busy=false;selection.clear();render();msg(e.message,true)}
 }
 load()

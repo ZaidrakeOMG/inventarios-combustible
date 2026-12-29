@@ -36,7 +36,7 @@ function sameMovement(a,b){
   return Number(a.id_inventario)===Number(b.id_inventario)&&a.etiqueta===b.etiqueta&&
     Number(a.importe)===Number(b.importe)&&Number(a.litros)===Number(b.litros)&&a.fecha_emision===b.fecha_emision
 }
-const PAID='SELECT id_inventario,etiqueta,importe,litros,CONVERT(varchar(10),fecha_emision,23) fecha_emision FROM dbo.FacturasPipasPagadas WHERE id_inventario=@id'
+const PAID='SELECT id_inventario,etiqueta,importe,litros,CONVERT(varchar(10),fecha_emision,23) fecha_emision,CONVERT(varchar(19),fecha_pago,120) fecha_pago FROM dbo.FacturasPipasPagadas WHERE id_inventario=@id'
 async function assertPaidUnchanged(sql,tx,id){
   const r=await new sql.Request(tx).input('id',sql.Int,id).query(PAID)
   if(!r.recordset.length)return
@@ -163,6 +163,32 @@ function register(app,sql,getPool){
       await tx.commit();tx=null;res.json({ok:true})
     }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}
   })
+  // Deshacer una marca de pago equivocada, únicamente antes del complemento.
+  // No se elimina la factura, el inventario ni sus notas.
+  app.post('/api/facturas-pipas/desmarcar-pagadas',async(req,res)=>{
+    let tx
+    try{
+      const items=validateSelection(req.body?.movimientos),pool=await getPool(req),inicio=fechaInicio()
+      if(items.some(x=>x.fecha_emision<inicio||typeof x.fecha_pago!=='string'||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(x.fecha_pago)))throw fail('Datos del pago inválidos. Actualice la vista.',400)
+      if(!await hasSchema(pool.request())||!await complementosDisponibles(pool.request()))throw fail('Ejecute database_facturas_pipas_complementos.sql en esta base.',503)
+      tx=new sql.Transaction(pool);await tx.begin()
+      for(const item of items){
+        const parent=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).query('SELECT id_inventario FROM dbo.Inventarios WITH (UPDLOCK,HOLDLOCK) WHERE id_inventario=@id')
+        if(!parent.recordset.length)throw fail('El inventario ya no existe. Actualice la vista.')
+        const paid=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query(PAID+' AND etiqueta=@et')
+        if(paid.recordset.length!==1||!sameMovement(paid.recordset[0],item)||paid.recordset[0].fecha_pago!==item.fecha_pago)throw fail('El registro de pago cambió. Actualice la vista.')
+        const tracked=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query('SELECT fecha_complemento FROM dbo.FacturasPipasComplementos WITH (UPDLOCK,HOLDLOCK) WHERE id_inventario=@id AND etiqueta=@et')
+        if(tracked.recordset.length!==1||tracked.recordset[0].fecha_complemento!==null)throw fail('No se puede quitar el pago: el complemento ya fue registrado o el pago es anterior al seguimiento.')
+        const current=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).input('inicio',sql.Date,inicio).query(SOURCE+' AND i.id_inventario=@id AND d.etiqueta=@et AND i.fecha>=@inicio')
+        if(current.recordset.length!==1||current.recordset[0].ambiguo||!sameMovement(current.recordset[0],item))throw fail('El movimiento original cambió. Revise Inventarios antes de quitar el pago.')
+        const removed=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query('DELETE FROM dbo.FacturasPipasComplementos WHERE id_inventario=@id AND etiqueta=@et AND fecha_complemento IS NULL')
+        if(removed.rowsAffected[0]!==1)throw fail('El complemento cambió. Actualice la vista.')
+        const unmarked=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query('DELETE FROM dbo.FacturasPipasPagadas WHERE id_inventario=@id AND etiqueta=@et')
+        if(unmarked.rowsAffected[0]!==1)throw fail('El registro de pago cambió. Actualice la vista.')
+      }
+      await tx.commit();tx=null;res.json({ok:true})
+    }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}
+  })
   app.post('/api/facturas-pipas/complementos',async(req,res)=>{
     let tx
     try{
@@ -170,6 +196,8 @@ function register(app,sql,getPool){
       if(!await hasSchema(pool.request())||!await complementosDisponibles(pool.request()))throw fail('Ejecute database_facturas_pipas_complementos.sql en esta base.',503)
       tx=new sql.Transaction(pool);await tx.begin()
       for(const item of items){
+        const parent=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).query('SELECT id_inventario FROM dbo.Inventarios WITH (UPDLOCK,HOLDLOCK) WHERE id_inventario=@id')
+        if(!parent.recordset.length)throw fail('El inventario ya no existe. Actualice la vista.')
         const paid=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query(PAID+' AND etiqueta=@et')
         if(paid.recordset.length!==1||!sameMovement(paid.recordset[0],item))throw fail('La factura no está pagada o cambió. Actualice la vista.')
         const tracked=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query('SELECT fecha_complemento FROM dbo.FacturasPipasComplementos WITH (UPDLOCK,HOLDLOCK) WHERE id_inventario=@id AND etiqueta=@et')
