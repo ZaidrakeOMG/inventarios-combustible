@@ -61,6 +61,10 @@ function validateSelection(items){
   }
   return [...items].sort((a,b)=>a.id_inventario-b.id_inventario||a.etiqueta.localeCompare(b.etiqueta))
 }
+async function complementosDisponibles(request){
+  const r=await request.query("SELECT CASE WHEN OBJECT_ID(N'dbo.FacturasPipasComplementos',N'U') IS NULL THEN 0 ELSE 1 END disponible")
+  return Boolean(r.recordset[0].disponible)
+}
 async function notasDisponibles(request){
   const r=await request.query("SELECT CASE WHEN OBJECT_ID(N'dbo.FacturasPipasNotas',N'U') IS NULL THEN 0 ELSE 1 END disponible")
   return Boolean(r.recordset[0].disponible)
@@ -79,12 +83,16 @@ function register(app,sql,getPool){
       if(!await hasSchema(pool.request()))throw fail('Instale la migración SQL de Facturas Pipas en esta base.',503)
       const inicio=fechaInicio()
       const rango=rangoConsulta(req.query||{},inicio)
+      const complementos=await complementosDisponibles(pool.request())
+      const camposSinComplemento="CAST(NULL AS varchar(19)) fecha_complemento,CAST(0 AS bit) complemento_pendiente"
+      const camposPagados=complementos?"CONVERT(varchar(19),c.fecha_complemento,120),CAST(CASE WHEN c.id_inventario IS NOT NULL AND c.fecha_complemento IS NULL THEN 1 ELSE 0 END AS bit)":camposSinComplemento
+      const joinComplementos=complementos?' LEFT JOIN dbo.FacturasPipasComplementos c ON c.id_inventario=f.id_inventario AND c.etiqueta=f.etiqueta':''
       const query='WITH movimientos AS ('+SOURCE+' AND i.fecha>=@desde AND (@hasta IS NULL OR i.fecha<=@hasta)) '+
-        "SELECT m.*,CAST(NULL AS varchar(19)) fecha_pago,CASE WHEN m.fecha_emision<CONVERT(varchar(10),@inicio,23) THEN 'Sin seguimiento' ELSE 'Pendiente' END estado FROM movimientos m WHERE NOT EXISTS "+
+        "SELECT m.*,CAST(NULL AS varchar(19)) fecha_pago,CASE WHEN m.fecha_emision<CONVERT(varchar(10),@inicio,23) THEN 'Sin seguimiento' ELSE 'Pendiente' END estado,"+camposSinComplemento+" FROM movimientos m WHERE NOT EXISTS "+
         "(SELECT 1 FROM dbo.FacturasPipasPagadas f WHERE f.id_inventario=m.id_inventario AND f.etiqueta=m.etiqueta) UNION ALL "+
         "SELECT f.id_inventario,NULL,f.etiqueta,f.id_estacion,f.nombre_estacion,f.id_producto,f.nombre_producto,CONVERT(varchar(10),f.fecha_emision,23),"+
-        "CONVERT(varchar(10),DATEADD(day,15,f.fecha_emision),23),f.importe,f.litros,CAST(f.importe/NULLIF(f.litros,0) AS decimal(18,8)),0,CONVERT(varchar(19),f.fecha_pago,120),'Pagada' "+
-        "FROM dbo.FacturasPipasPagadas f WHERE f.fecha_emision>=@desde AND (@hasta IS NULL OR f.fecha_emision<=@hasta) ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
+        "CONVERT(varchar(10),DATEADD(day,15,f.fecha_emision),23),f.importe,f.litros,CAST(f.importe/NULLIF(f.litros,0) AS decimal(18,8)),0,CONVERT(varchar(19),f.fecha_pago,120),'Pagada',"+camposPagados+" "+
+        "FROM dbo.FacturasPipasPagadas f"+joinComplementos+" WHERE f.fecha_emision>=@desde AND (@hasta IS NULL OR f.fecha_emision<=@hasta) ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
       const result=await pool.request().input('inicio',sql.Date,inicio).input('desde',sql.Date,rango.desde).input('hasta',sql.Date,rango.hasta).query(query)
       const habilitado=await notasDisponibles(pool.request())
       if(habilitado){
@@ -95,7 +103,7 @@ function register(app,sql,getPool){
       }
       const catalogo=await pool.request().query('SELECT id_estacion,nombre_estacion FROM dbo.Estaciones ORDER BY id_estacion')
       const estaciones=catalogo.recordset.map(e=>({...e,credito:CREDITOS[e.id_estacion]??null}))
-      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rango,rows:result.recordset,estaciones,notas_habilitadas:habilitado})
+      res.set('Cache-Control','no-store').json({ok:true,fecha_inicio:inicio,rango,rows:result.recordset,estaciones,notas_habilitadas:habilitado,complementos_habilitados:complementos})
     }catch(e){errorResponse(res,e)}
   })
   app.post('/api/facturas-pipas/notas',async(req,res)=>{
@@ -125,6 +133,7 @@ function register(app,sql,getPool){
       const items=validateSelection(req.body?.movimientos),inicio=fechaInicio(),pool=await getPool(req)
       if(items.some(x=>x.fecha_emision<inicio))throw fail('La factura es anterior al inicio del control de pagos.',400)
       if(!await hasSchema(pool.request()))throw fail('Instale la migración SQL en esta base.',503)
+      if(!await complementosDisponibles(pool.request()))throw fail('Ejecute database_facturas_pipas_complementos.sql antes de registrar pagos.',503)
       const notasHabilitadas=await notasDisponibles(pool.request())
       tx=new sql.Transaction(pool);await tx.begin()
       for(const item of items){
@@ -148,6 +157,25 @@ function register(app,sql,getPool){
           .input('prod',sql.Int,row.id_producto).input('nomprod',sql.NVarChar(200),row.nombre_producto)
           .input('emision',sql.Date,row.fecha_emision).input('importe',sql.Decimal(18,4),row.importe).input('litros',sql.Decimal(18,3),row.litros)
           .query('INSERT INTO dbo.FacturasPipasPagadas (id_inventario,etiqueta,id_estacion,nombre_estacion,id_producto,nombre_producto,fecha_emision,importe,litros) VALUES (@id,@et,@est,@nomest,@prod,@nomprod,@emision,@importe,@litros)')
+        await new sql.Request(tx).input('id',sql.Int,row.id_inventario).input('et',sql.NVarChar(20),row.etiqueta)
+          .query('INSERT INTO dbo.FacturasPipasComplementos(id_inventario,etiqueta) VALUES(@id,@et)')
+      }
+      await tx.commit();tx=null;res.json({ok:true})
+    }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}
+  })
+  app.post('/api/facturas-pipas/complementos',async(req,res)=>{
+    let tx
+    try{
+      const items=validateSelection(req.body?.movimientos),pool=await getPool(req)
+      if(!await hasSchema(pool.request())||!await complementosDisponibles(pool.request()))throw fail('Ejecute database_facturas_pipas_complementos.sql en esta base.',503)
+      tx=new sql.Transaction(pool);await tx.begin()
+      for(const item of items){
+        const paid=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query(PAID+' AND etiqueta=@et')
+        if(paid.recordset.length!==1||!sameMovement(paid.recordset[0],item))throw fail('La factura no está pagada o cambió. Actualice la vista.')
+        const tracked=await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query('SELECT fecha_complemento FROM dbo.FacturasPipasComplementos WITH (UPDLOCK,HOLDLOCK) WHERE id_inventario=@id AND etiqueta=@et')
+        if(!tracked.recordset.length)throw fail('Este pago es de un registro anterior sin seguimiento de complemento.')
+        if(tracked.recordset[0].fecha_complemento)continue
+        await new sql.Request(tx).input('id',sql.Int,item.id_inventario).input('et',sql.NVarChar(20),item.etiqueta).query('UPDATE dbo.FacturasPipasComplementos SET fecha_complemento=SYSDATETIME() WHERE id_inventario=@id AND etiqueta=@et AND fecha_complemento IS NULL')
       }
       await tx.commit();tx=null;res.json({ok:true})
     }catch(e){if(tx)try{await tx.rollback()}catch(_){}errorResponse(res,e)}

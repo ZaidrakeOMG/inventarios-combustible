@@ -408,17 +408,21 @@ function dateLabel(s){return s?s.slice(0,10).split('-').reverse().join('/'):'—
 let rows=[],historyRows=[],stations=[],view='pending',selection=new Set(),busy=false,loaded=false,historyLoaded=false,historyRange=null,appliedDates={desde:'',hasta:''}
 const key=r=>r.id_inventario+':'+r.etiqueta+':'+r.id_detalle_precio
 const payable=r=>r.estado==='Pendiente'&&!r.ambiguo&&Number(r.litros)>0
+const complementable=r=>r.estado==='Pagada'&&Boolean(r.complemento_pendiente)
+const selectable=r=>complementosHabilitados&&(payable(r)||complementable(r))
 const importeNeto=r=>Number(r.importe_neto??r.importe)
 const totalOf=list=>list.reduce((a,r)=>a+Math.round(importeNeto(r)*10000),0)/10000
-let notasHabilitadas=false
+let notasHabilitadas=false,complementosHabilitados=false
 function msg(text,error=false){$('message').textContent=text;$('message').className=error?'error':''}
-function visible(){return (view==='history'?historyRows:rows.filter(r=>r.estado==='Pendiente')).filter(r=>(!$('station').value||String(r.id_estacion)===$('station').value)&&(view!=='history'||!$('status').value||r.estado===$('status').value))}
+function visible(){return (view==='history'?historyRows:rows.filter(r=>r.estado==='Pendiente'||complementable(r))).filter(r=>(!$('station').value||String(r.id_estacion)===$('station').value)&&(view!=='history'||!$('status').value||r.estado===$('status').value))}
 function el(tag,value,cls){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n}
 function days(s){return Math.round((Date.parse(s+'T00:00:00Z')-Date.parse(today()+'T00:00:00Z'))/86400000)}
 function sync(){
- const selectable=visible().filter(payable)
- $('pay').textContent='Pagada ('+selection.size+')';$('pay').disabled=busy||!selection.size
- $('all').disabled=busy||!selectable.length;$('all').checked=selectable.length>0&&selectable.every(r=>selection.has(key(r)));$('all').indeterminate=selection.size>0&&!$('all').checked
+ const eligible=visible().filter(selectable),selected=eligible.filter(r=>selection.has(key(r)))
+ const paidCount=selected.filter(payable).length,complementCount=selected.filter(complementable).length
+ $('markPaid').textContent='Marcar pagadas ('+paidCount+')';$('markPaid').disabled=busy||!paidCount
+ $('pay').textContent='Complemento de pago ('+complementCount+')';$('pay').disabled=busy||!complementCount
+ $('all').disabled=busy||!eligible.length;$('all').checked=eligible.length>0&&eligible.every(r=>selection.has(key(r)));$('all').indeterminate=selected.length>0&&!$('all').checked
  for(const id of ['refresh','pending','history','search','clearDates','from','to','station','status'])$(id).disabled=busy
 }
 function celdaImporte(r){
@@ -456,14 +460,14 @@ function render(){
   availableBox.append(el('small','Crédito disponible actual del control'),el('strong',available==null?'—':money.format(available),available!=null&&available<0?'negative':''))
   head.append(identity,availableBox)
   const scroll=el('div',undefined,'scroll'),table=el('table'),thead=el('thead'),tr=el('tr')
-  const cols=[...(view==='pending'?['✓']:[]),'F. emisión','F. vencimiento','Producto','Litros','Precio / L','Importe','Estado',...(view==='history'?['F. pago']:[])]
+  const cols=[...(view==='pending'?['✓']:[]),'F. emisión','F. vencimiento','Producto','Litros','Precio / L','Importe','Estado',...(view==='history'?['F. pago','F. complemento']:[])]
   table.className='invoice-table '+(view==='history'?'history-table':'pending-table')
   cols.forEach(c=>{const h=el('th',c);h.scope='col';tr.append(h)});thead.append(tr);table.append(thead)
   const body=el('tbody')
   for(const r of group){
    const line=el('tr')
    if(view==='pending'){
-    const td=el('td'),check=el('input');check.type='checkbox';check.checked=selection.has(key(r));check.disabled=busy||!payable(r);check.setAttribute('aria-label','Seleccionar '+r.nombre_producto+' '+r.etiqueta)
+    const td=el('td'),check=el('input');check.type='checkbox';check.checked=selection.has(key(r));check.disabled=busy||!selectable(r);check.setAttribute('aria-label','Seleccionar '+r.nombre_producto+' '+r.etiqueta)
     line.classList.toggle('invoice-selected',check.checked)
     check.onchange=()=>{if(check.checked)selection.add(key(r));else selection.delete(key(r));line.classList.toggle('invoice-selected',check.checked);sync()};td.append(check);line.append(td)
    }
@@ -471,13 +475,26 @@ function render(){
    const state=el('td'),d=view==='pending'?days(r.fecha_vencimiento):null
    const label=r.estado==='Pagada'?'Pagada':r.estado==='Sin seguimiento'?'Sin seguimiento':r.ambiguo?'Revisar datos':d===null?'Pendiente':d<0?'Vencida':d===0?'Vence hoy':d<=3?'Próxima a vencer':'Pendiente'
    const style=r.estado==='Pagada'?'paid':r.estado==='Sin seguimiento'?'':r.ambiguo?'late':d===null?'':d<0?'late':d<=3?'soon':''
-   state.append(el('span',label,'pill '+style));line.append(state)
-   if(view==='history')line.append(el('td',r.fecha_pago?dateLabel(r.fecha_pago)+' '+r.fecha_pago.slice(11,16):'—'))
+   if(view==='pending'&&payable(r)&&complementosHabilitados){
+    const select=el('select',undefined,'pill fp-state-select '+style)
+    select.setAttribute('aria-label','Estado de '+r.nombre_producto+' '+r.etiqueta)
+    select.add(new Option(label,'actual'));select.add(new Option('Pagada','pagada'));select.disabled=busy
+    select.onchange=()=>{if(select.value==='pagada'){select.value='actual';registrar([r],false)}}
+    state.append(select)
+   }else state.append(el('span',label,'pill '+style))
+   if(r.estado==='Pagada')state.append(el('small',r.complemento_pendiente?'Pendiente de complemento':r.fecha_complemento?'Complemento registrado':'Registro anterior','fp-complement-status'))
+   line.append(state)
+   if(view==='history')line.append(el('td',r.fecha_pago?dateLabel(r.fecha_pago)+' '+r.fecha_pago.slice(11,16):'—'),el('td',r.fecha_complemento?dateLabel(r.fecha_complemento)+' '+r.fecha_complemento.slice(11,16):'—'))
    body.append(line)
   }
   if(!group.length){const empty=el('tr'),td=el('td','Sin facturas pendientes','empty');td.colSpan=cols.length;empty.append(td);body.append(empty)}
   table.append(body);scroll.append(table)
-  const footer=el('footer',undefined,'station-total');footer.append(el('span',view==='pending'?'Total facturas pendientes':'Total facturas consultadas'),el('strong',money.format(totalOf(group))))
+  const footer=el('footer',undefined,'station-total')
+  if(view==='pending'){
+   const waiting=group.filter(complementable)
+   if(waiting.length)footer.append(el('span','Pagadas sin complemento: '+waiting.length+' · '+money.format(totalOf(waiting)),'complement-total'))
+   footer.append(el('span','Total facturas sin pagar'),el('strong',money.format(totalOf(group.filter(r=>r.estado==='Pendiente')))))
+  }else footer.append(el('span','Total facturas consultadas'),el('strong',money.format(totalOf(group))))
   card.append(head,scroll,footer)
   if(view==='history'&&historyLoaded&&historyRange?.hasta&&credit!=null){
    const period=historyRows.filter(r=>r.id_estacion===id)
@@ -500,7 +517,7 @@ function setView(v){
 async function load(){
  if(busy)return;busy=true;selection.clear();sync();msg('Consultando inventarios…')
  try{
-  const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];notasHabilitadas=Boolean(data.notas_habilitadas);loaded=true
+  const data=await api('/api/facturas-pipas');rows=data.rows;stations=data.estaciones||[];notasHabilitadas=Boolean(data.notas_habilitadas);complementosHabilitados=Boolean(data.complementos_habilitados);loaded=true
   const old=$('station').value
   $('station').replaceChildren(new Option('Todas las estaciones',''))
   for(const s of stations)$('station').add(new Option(s.nombre_estacion,String(s.id_estacion)))
@@ -509,7 +526,7 @@ async function load(){
    const params='vista=historial&desde='+encodeURIComponent(appliedDates.desde)+'&hasta='+encodeURIComponent(appliedDates.hasta)
    const history=await api('/api/facturas-pipas?'+params.toString());historyRows=history.rows;historyRange=history.rango;historyLoaded=true
   }
-  msg('')
+  msg(complementosHabilitados?'':'Ejecute la migración SQL de complementos de pago para habilitar el registro de pagos.',!complementosHabilitados)
  }catch(e){if(view==='history'){historyRows=[];historyLoaded=false}else{rows=[];loaded=false}msg(e.message,true)}finally{busy=false;render()}
 }
 $('pending').onclick=()=>setView('pending');$('history').onclick=()=>setView('history')
@@ -517,19 +534,22 @@ for(const id of ['station','status'])$(id).onchange=()=>{selection.clear();rende
 $('search').onclick=()=>{const desde=$('from').value,hasta=$('to').value||(desde?finPeriodo(desde):'');if(desde&&hasta&&desde>hasta){msg('La fecha inicial no puede ser posterior a la final.',true);return}appliedDates={desde,hasta};$('status').value='';historyLoaded=false;historyRows=[];setView('history')}
 $('clearDates').onclick=()=>{$('from').value='';$('to').value='';appliedDates={desde:'',hasta:''};if(view==='history'){historyLoaded=false;historyRows=[];load()}else{msg('');render()}}
 for(const id of ['from','to'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search').click()}})
-$('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(payable).map(key):[]);render()}
+$('all').onchange=()=>{selection=new Set($('all').checked?visible().filter(selectable).map(key):[]);render()}
 $('refresh').onclick=load
-$('pay').onclick=async()=>{
- if(busy||view!=='pending')return
- const selected=visible().filter(r=>payable(r)&&selection.has(key(r)))
- if(!selected.length)return
- if(selected.length>200){msg('Seleccione como máximo 200 facturas.',true);return}
+$('markPaid').onclick=()=>registrar(visible().filter(r=>payable(r)&&selection.has(key(r))),false)
+$('pay').onclick=()=>registrar(visible().filter(r=>complementable(r)&&selection.has(key(r))),true)
+async function registrar(selected,complemento){
+ if(busy||view!=='pending'||!complementosHabilitados||!selected.length)return
+ if(selected.length>200){msg('Seleccione como máximo 200 facturas por operación.',true);return}
  const total=money.format(totalOf(selected))
- if(!window.confirm('¿Confirmar '+selected.length+' factura(s) por '+total+' como pagadas? Esto no realiza una transferencia.'))return
- busy=true;render();msg('Registrando pagos…')
+ const pregunta=complemento?'¿Registrar como recibidos los complementos de '+selected.length+' factura(s) por '+total+'? Pasarán a Bitácora.':'¿Marcar '+selected.length+' factura(s) por '+total+' como pagadas? Quedarán pendientes de complemento. Esto no realiza una transferencia.'
+ if(!window.confirm(pregunta))return
+ busy=true;render();msg(complemento?'Registrando complementos…':'Registrando pagos…')
  try{
-  await api('/api/facturas-pipas/pagadas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({movimientos:selected.map(r=>({id_inventario:r.id_inventario,etiqueta:r.etiqueta,importe:Number(r.importe),importe_neto:importeNeto(r),litros:Number(r.litros),fecha_emision:r.fecha_emision}))})})
-  const paidKeys=new Set(selected.map(key));rows=rows.filter(r=>!paidKeys.has(key(r)));selection.clear();historyLoaded=false;busy=false;render();await load();if(loaded)msg('Pagos registrados. Consulte Bitácora.')
+  await api('/api/facturas-pipas/'+(complemento?'complementos':'pagadas'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({movimientos:selected.map(r=>({id_inventario:r.id_inventario,etiqueta:r.etiqueta,importe:Number(r.importe),importe_neto:importeNeto(r),litros:Number(r.litros),fecha_emision:r.fecha_emision}))})})
+  // Recargar desde el servidor para obtener fechas, identificadores y crédito actualizado.
+  selection.clear();historyLoaded=false;busy=false;await load()
+  if(loaded)msg(complemento?'Complementos registrados. Consulte Bitácora.':'Pagos registrados. Pendientes de complemento de pago.')
  }catch(e){busy=false;selection.clear();render();msg(e.message,true)}
 }
 load()
