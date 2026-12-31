@@ -18,22 +18,37 @@
  };
  window.addEventListener('beforeunload',e=>{if(pending.length){e.preventDefault();e.returnValue=''}});
  async function abrirXML(button){
-   const r=button.closest('tr'), id_estacion=Number(r.dataset.idEstacion),id_producto=Number(r.dataset.idProducto),fecha_inventario=date(),src=source();
+   const r=button.closest('tr'),id_estacion=Number(r.dataset.idEstacion),id_producto=Number(r.dataset.idProducto),fecha_inventario=date(),src=source();
    const d=dialog('Facturas XML · '+r.querySelector('.producto')?.textContent.trim());
-   d.append(el('p','Fecha de inventario: '+fecha_inventario+'. Selecciona uno o varios movimientos de compra por XML. Los XML se guardan al pulsar Guardar en Inventarios.'));
-   const movement=el('fieldset');movement.style.cssText='border:1px solid #dbe3ed;border-radius:8px;padding:10px;margin:8px 0';
-   movement.append(el('legend','Movimientos de compra'));
+   d.append(el('p','Fecha de inventario: '+fecha_inventario+'. Selecciona los movimientos y elige el XML. Se guarda automáticamente. Los movimientos deben estar guardados en Inventarios.'));
+   const movement=el('fieldset');movement.style.cssText='border:1px solid #dbe3ed;border-radius:8px;padding:10px;margin:8px 0';movement.append(el('legend','Movimientos de compra'));
    const disponibles=window.AryComprasXML.movimientos?.(id_estacion,id_producto)||[];
-   for(const m of disponibles){const label=el('label');label.style.cssText='display:flex;align-items:center;gap:8px;margin:3px 0';const check=el('input');check.type='checkbox';check.value=m.etiqueta;check.checked=disponibles.length===1;label.append(check,document.createTextNode(m.etiqueta+' · '+Number(m.litros).toLocaleString('es-MX')+' L'));movement.append(label);}
-   if(!disponibles.length)movement.append(el('p','Primero captura los litros de compra en Inventarios.'));
+   const slots=new Map();
+   for(const m of disponibles){
+    const group=el('div'),label=el('label');label.style.cssText='display:flex;align-items:center;gap:8px;margin:3px 0';
+    const check=el('input');check.type='checkbox';check.value=m.etiqueta;check.checked=disponibles.length===1;
+    label.append(check,document.createTextNode(m.etiqueta+' · '+Number(m.litros).toLocaleString('es-MX')+' L'));const details=el('div');details.style.marginLeft='28px';group.append(label,details);movement.append(group);slots.set(m.etiqueta,details);
+   }
+   if(!disponibles.length)movement.append(el('p','Primero captura y guarda los litros de compra en Inventarios.'));
    const selected=()=>Array.from(movement.querySelectorAll('input:checked'),x=>x.value);
    const file=el('input');file.type='file';file.accept='.xml,application/xml,text/xml';file.multiple=true;file.setAttribute('aria-label','Facturas XML');
-   const add=el('button','Validar y agregar');add.className='primary';const msg=el('p');msg.className='error';const list=el('div');d.append(movement,file,add,msg,list);
-   const saved=el('div');d.append(el('h3','Facturas guardadas'),saved);
-   json('/api/facturas/asociadas?'+new URLSearchParams({fecha:fecha_inventario,estacion:id_estacion,producto:id_producto})).then(rows=>{if(!rows.length)saved.append(el('p','Sin facturas guardadas.'));for(const x of rows)saved.append(el('p',x.movimientos.join(' + ')+' · '+x.folio+' · '+x.litros_factura+' L · '+fmt(x.total)))}).catch(e=>{saved.textContent=e.message});
-   function show(){list.replaceChildren();for(const x of pending.filter(x=>x.source===src&&x.fecha_inventario===fecha_inventario&&x.id_estacion===id_estacion&&x.id_producto===id_producto)){const line=el('p',x.movimientos.join(' + ')+' · '+x.preview.folio+' · '+x.preview.litros_factura+' L · '+fmt(x.preview.total)+' ');const del=el('button','Quitar');del.onclick=()=>{pending.splice(pending.indexOf(x),1);show();refresh()};line.append(del);list.append(line)}}
-   add.onclick=async()=>{add.disabled=true;msg.textContent='';try{if(src!==source()||fecha_inventario!==date())throw Error('Cambió la fecha o base; vuelve a abrir el diálogo');if(!file.files.length)throw Error('Selecciona XML');const movimientos=selected();if(!movimientos.length)throw Error('Selecciona al menos un movimiento');for(const f of file.files){if(f.size>500000)throw Error('XML demasiado grande: '+f.name);if(pending.length>=30)throw Error('Máximo 30 XML por guardado');const xml=await f.text();const item={id_estacion,id_producto,fecha_inventario,movimientos,xml};const preview=await post('/api/facturas/preview',item);const prior=pending.find(x=>x.preview.uuid.toLowerCase()===preview.uuid.toLowerCase());if(prior){if(prior.source!==src||prior.fecha_inventario!==fecha_inventario||prior.id_estacion!==id_estacion||prior.id_producto!==id_producto||prior.xml!==xml)throw Error('UUID ya agregado con otros datos: '+preview.folio);prior.movimientos=[...new Set([...prior.movimientos,...movimientos])];}else pending.push({...item,source:src,preview});show();refresh()}file.value='';msg.textContent='Validación correcta. Pendiente de guardar.'}catch(e){msg.textContent=e.message}finally{add.disabled=false}};
-   show();
+   const msg=el('p');msg.setAttribute('role','status');const orphans=el('div');d.append(movement,file,msg,orphans);
+   const sameContext=()=>{if(src!==source()||fecha_inventario!==date())throw Error('Cambió la fecha o base; cierra y vuelve a abrir el diálogo')};
+   async function load(){
+    sameContext();const rows=await json('/api/facturas/asociadas?'+new URLSearchParams({fecha:fecha_inventario,estacion:id_estacion,producto:id_producto}));
+    for(const slot of slots.values())slot.replaceChildren();orphans.replaceChildren();
+    for(const x of rows)for(const mov of x.movimientos){
+     const holder=slots.get(mov)||orphans;const line=el('div');line.className='note';
+     line.append(el('span',(slots.has(mov)?'':mov+' · ')+x.folio+' · '+Number(x.litros_factura).toLocaleString('es-MX')+' L · '+fmt(x.total)));
+     const remove=el('button','Quitar');remove.type='button';remove.onclick=async()=>{remove.disabled=true;try{sameContext();await post('/api/facturas/quitar-movimiento',{id_factura:x.id_factura,fecha:fecha_inventario,estacion:id_estacion,producto:id_producto,movimiento:mov});await load();msg.className='';msg.textContent='Asociación quitada.'}catch(e){msg.className='error';msg.textContent=e.message;remove.disabled=false}};line.append(remove);holder.append(line);
+    }
+   }
+   file.onchange=async()=>{file.disabled=true;msg.className='';msg.textContent='Guardando XML…';let count=0;try{
+    sameContext();const movimientos=selected();if(!movimientos.length)throw Error('Selecciona al menos un movimiento antes de elegir el XML.');
+    for(const f of file.files){sameContext();if(f.size>500000)throw Error('XML demasiado grande: '+f.name);const xml=await f.text();sameContext();await post('/api/facturas/asociar',{id_estacion,id_producto,fecha_inventario,movimientos,xml});count++;}
+    await load();msg.textContent=count===1?'XML guardado.':count+' XML guardados.';
+   }catch(e){msg.className='error';msg.textContent=(count?count+' XML guardado(s). ':'')+e.message;try{await load()}catch{}}finally{file.value='';file.disabled=false}};
+   load().catch(e=>{msg.className='error';msg.textContent=e.message});
  }
  async function abrirNotas(button){
    const id=Number(button.dataset.pipaImporte);if(!id)return;const d=dialog('Importe y notas del movimiento #'+id);const msg=el('p','Cargando…');msg.className='error';d.append(msg);
