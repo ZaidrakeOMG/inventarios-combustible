@@ -483,7 +483,7 @@ function render(){
     select.onchange=()=>{const accion=select.value;select.value='actual';if(accion!=='actual')registrar([r],accion,false)}
     state.append(select)
    }else state.append(el('span',label,'pill '+style))
-   if(r.estado==='Pagada')state.append(el('small',r.complemento_pendiente?'Pendiente de complemento':r.fecha_complemento?'Complemento registrado':'Registro anterior','fp-complement-status'))
+   if(r.estado==='Pagada'&&!r.complemento_pendiente)state.append(el('small',r.fecha_complemento?'Complemento registrado':'Registro anterior','fp-complement-status'))
    line.append(state)
    if(view==='history')line.append(el('td',r.fecha_pago?dateLabel(r.fecha_pago)+' '+r.fecha_pago.slice(11,16):'—'),el('td',r.fecha_complemento?dateLabel(r.fecha_complemento)+' '+r.fecha_complemento.slice(11,16):'—'))
    body.append(line)
