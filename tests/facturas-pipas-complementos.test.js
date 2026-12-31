@@ -74,3 +74,11 @@ test('desmarcar protege complementos registrados, pagos antiguos y solicitudes d
  assert.equal((await h.call('POST','/desmarcar-pagadas',[marked])).code,409)
  assert.equal(h.paid.size,2);assert.ok(h.tracking.get(1))
 })
+
+test('plazo de ARY III es de 21 días y el resto de 15, para pendientes y pagadas',async()=>{
+ const h=harness();const list=await h.call('GET','');assert.equal(list.code,200)
+ const consulta=h.queries.find(q=>q.startsWith('WITH movimientos'))
+ assert.ok(consulta)
+ assert.match(consulta,/DATEADD\(day,CASE WHEN i\.id_estacion=3 THEN 21 ELSE 15 END,CONVERT\(date,i\.fecha\)\)/)
+ assert.match(consulta,/DATEADD\(day,CASE WHEN f\.id_estacion=3 THEN 21 ELSE 15 END,f\.fecha_emision\)/)
+})

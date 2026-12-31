@@ -1,7 +1,7 @@
 'use strict'
 const SOURCE = [
   "SELECT i.id_inventario,d.id_detalle_precio,d.etiqueta,i.id_estacion,e.nombre_estacion,i.id_producto,p.nombre_producto,",
-  "CONVERT(varchar(10),i.fecha,23) fecha_emision, CONVERT(varchar(10),DATEADD(day,15,CONVERT(date,i.fecha)),23) fecha_vencimiento,",
+  "CONVERT(varchar(10),i.fecha,23) fecha_emision, CONVERT(varchar(10),DATEADD(day,CASE WHEN i.id_estacion=3 THEN 21 ELSE 15 END,CONVERT(date,i.fecha)),23) fecha_vencimiento,",
   "CAST(d.importe AS decimal(18,4)) importe, CAST(CASE WHEN s.n=1 AND s.litros>0 THEN s.litros ELSE 0 END AS decimal(18,3)) litros,",
   "CAST(d.importe / NULLIF(CASE WHEN s.n=1 AND s.litros>0 THEN s.litros ELSE 0 END,0) AS decimal(18,8)) precio_por_litro,",
   "CASE WHEN dc.n>1 OR s.n<>1 OR ISNULL(s.litros,0)<=0 THEN 1 ELSE 0 END ambiguo",
@@ -91,7 +91,7 @@ function register(app,sql,getPool){
         "SELECT m.*,CAST(NULL AS varchar(19)) fecha_pago,CASE WHEN m.fecha_emision<CONVERT(varchar(10),@inicio,23) THEN 'Sin seguimiento' ELSE 'Pendiente' END estado,"+camposSinComplemento+" FROM movimientos m WHERE NOT EXISTS "+
         "(SELECT 1 FROM dbo.FacturasPipasPagadas f WHERE f.id_inventario=m.id_inventario AND f.etiqueta=m.etiqueta) UNION ALL "+
         "SELECT f.id_inventario,NULL,f.etiqueta,f.id_estacion,f.nombre_estacion,f.id_producto,f.nombre_producto,CONVERT(varchar(10),f.fecha_emision,23),"+
-        "CONVERT(varchar(10),DATEADD(day,15,f.fecha_emision),23),f.importe,f.litros,CAST(f.importe/NULLIF(f.litros,0) AS decimal(18,8)),0,CONVERT(varchar(19),f.fecha_pago,120),'Pagada',"+camposPagados+" "+
+        "CONVERT(varchar(10),DATEADD(day,CASE WHEN f.id_estacion=3 THEN 21 ELSE 15 END,f.fecha_emision),23),f.importe,f.litros,CAST(f.importe/NULLIF(f.litros,0) AS decimal(18,8)),0,CONVERT(varchar(19),f.fecha_pago,120),'Pagada',"+camposPagados+" "+
         "FROM dbo.FacturasPipasPagadas f"+joinComplementos+" WHERE f.fecha_emision>=@desde AND (@hasta IS NULL OR f.fecha_emision<=@hasta) ORDER BY fecha_vencimiento,id_estacion,id_producto,etiqueta"
       const result=await pool.request().input('inicio',sql.Date,inicio).input('desde',sql.Date,rango.desde).input('hasta',sql.Date,rango.hasta).query(query)
       const habilitado=await notasDisponibles(pool.request())
